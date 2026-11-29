@@ -52,7 +52,7 @@ class AppUpdaterTest {
     @Test fun downloadVerifiesChecksum() = runBlocking {
         val bytes = ByteArray(4096) { (it % 251).toByte() }
         val sha = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
-        val dest = File.createTempFile("nx", ".apk")
+        val dest = File.createTempFile("nexsora", ".apk")
 
         server.enqueue(MockResponse().setBody(Buffer().write(bytes)))
         val good = AppRelease(5, "b5", server.url("/a.apk").toString(), bytes.size.toLong(), sha, null)
