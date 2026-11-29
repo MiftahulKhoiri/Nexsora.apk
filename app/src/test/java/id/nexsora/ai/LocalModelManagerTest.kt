@@ -67,6 +67,10 @@ class LocalModelManagerTest {
             """{"data":[{"id":"qwen","status":{"value":"unloaded"}},{"id":"gemma","status":{"value":"loaded"}}]}"""
         ))
         server.enqueue(MockResponse().setBody("""{"success":true}""")) // unload gemma
+        server.enqueue(MockResponse().setBody( // unload asinkron: gemma masih "loaded" sesaat
+            """{"data":[{"id":"qwen","status":{"value":"unloaded"}},{"id":"gemma","status":{"value":"loaded"}}]}"""
+        ))
+        server.enqueue(models("unloaded")) // gemma sudah lepas
         server.enqueue(MockResponse().setBody("""{"success":true}""")) // load qwen
         server.enqueue(models("loaded"))
         val m = LlamaServerModelManager(client, { cfg("qwen") }, pollMs = 1, owned = store)
@@ -75,6 +79,9 @@ class LocalModelManagerTest {
         val unload = server.takeRequest()
         assertEquals("/models/unload", unload.path)
         assertTrue(unload.body.readUtf8().contains("\"gemma\""))
+        // Menunggu gemma benar-benar lepas SEBELUM memuat qwen.
+        assertEquals("/v1/models", server.takeRequest().path)
+        assertEquals("/v1/models", server.takeRequest().path)
         assertEquals("/models/load", server.takeRequest().path)
         assertEquals(setOf("qwen"), store.load())
     }

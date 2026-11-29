@@ -98,8 +98,11 @@ class LlamaServerModelManager(
         lastUsed = clock()
         when (val s = check(cfg)) {
             is ModelState.NotLoaded -> {
-                // Bebaskan RAM dulu: bongkar model lain yang dimuat NEXSORA sebelumnya.
-                releaseOwnedExcept(cfg, s.modelName)
+                // Bebaskan RAM dulu: bongkar model lain yang dimuat NEXSORA sebelumnya, dan TUNGGU
+                // sampai benar-benar lepas (unload di server asinkron; tanpa menunggu, model lama &
+                // baru sempat berada di RAM bersamaan).
+                val released = releaseOwnedExcept(cfg, s.modelName)
+                if (released.isNotEmpty()) waitUnloaded(cfg, released)
                 _state.value = ModelState.Loading(s.modelName)
                 client.routerModelAction(cfg.endpoint, "load", s.modelName).exceptionOrNull()?.let {
                     return@withLock ModelState.Unreachable("Gagal memuat ${s.modelName}: ${it.message}").also { st -> _state.value = st }
@@ -175,6 +178,20 @@ class LlamaServerModelManager(
             NxLog.d("LocalModel", "Bongkar $name: ${it.message}")
         }
         owned.save(owned.load() - name)
+    }
+
+    /** Tunggu (maks 60 detik) sampai model-model ini tidak lagi termuat di server. */
+    private suspend fun waitUnloaded(cfg: LocalModelSettings, names: List<String>) {
+        val deadline = clock() + 60_000L
+        while (true) {
+            val models = client.listServerModels(cfg.endpoint, apiKey = null).getOrNull() ?: return
+            val still = models.filter { it.id in names && (it.status == "loaded" || it.status == "loading" || it.status == "unloading") }
+            if (still.isEmpty() || clock() >= deadline) {
+                if (still.isNotEmpty()) NxLog.w("LocalModel", "Model belum lepas setelah 60 dtk: ${still.map { it.id }}")
+                return
+            }
+            delay(pollMs)
+        }
     }
 
     private suspend fun waitLoaded(cfg: LocalModelSettings, name: String): ModelState {

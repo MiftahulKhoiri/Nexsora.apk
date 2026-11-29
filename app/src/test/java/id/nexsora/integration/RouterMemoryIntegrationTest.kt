@@ -45,6 +45,7 @@ class RouterMemoryIntegrationTest {
             name = b // pengguna memilih model lain di Pengaturan
             m.invalidate()
             assertTrue(m.load() is ModelState.Ready)
+            // Saat model baru siap, model lama sudah harus lepas (NEXSORA menunggu unload selesai).
             val after = loaded()
             println("setelah ganti ke $b: termuat=$after")
             assertTrue("$b harus termuat", b in after)
@@ -54,9 +55,11 @@ class RouterMemoryIntegrationTest {
             assertTrue(after.containsAll(before - setOf(a, b)))
         } finally {
             m.unload()
+            // Unload di server asinkron: tunggu sampai lepas.
+            repeat(30) { if (b in loaded()) Thread.sleep(1000) }
             println("setelah Lepas: termuat=${loaded()}")
         }
         assertTrue(store.load().isEmpty())
-        assertTrue(b !in loaded())
+        assertTrue("$b harus lepas setelah Lepas", b !in loaded())
     }
 }
