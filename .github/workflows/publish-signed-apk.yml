@@ -1,0 +1,58 @@
+name: Terbitkan APK bertanda tangan rilis
+
+# Menerbitkan APK yang sudah ditandatangani kunci rilis di mesin lokal (mis. Raspberry Pi),
+# dipakai selama secret ANDROID_KEYSTORE_PASSWORD belum diisi di repo.
+# Cara pakai: push branch `signed-apk/<nama>` berisi file releases/Nexsora.apk.
+# APK HANYA diterbitkan bila sertifikat penandatangannya = kunci rilis NEXSORA.
+on:
+  push:
+    branches: ["signed-apk/**"]
+
+permissions:
+  contents: write
+
+env:
+  # SHA-256 sertifikat kunci rilis NEXSORA (CN=NEXSORA, O=MiftahulKhoiri, C=ID).
+  RELEASE_CERT_SHA256: b58bfc7395fcc544c39c77c1fc17373ce29f5dbc7379b7258b835c2dfdac02bd
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verifikasi tanda tangan & baca versi
+        run: |
+          APK=releases/Nexsora.apk
+          test -f "$APK" || { echo "::error::$APK tidak ada"; exit 1; }
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/apksigner" verify --print-certs "$APK" > certs.txt
+          cat certs.txt
+          CERT=$(grep -m1 'certificate SHA-256 digest' certs.txt | awk '{print $NF}')
+          if [ "$CERT" != "$RELEASE_CERT_SHA256" ]; then
+            echo "::error::APK tidak ditandatangani kunci rilis NEXSORA (sertifikat $CERT). Tidak diterbitkan."
+            exit 1
+          fi
+          BADGING=$("$BT/aapt2" dump badging "$APK" | head -1)
+          echo "$BADGING"
+          PKG=$(echo "$BADGING" | sed -n "s/.*name='\([^']*\)'.*/\1/p")
+          CODE=$(echo "$BADGING" | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p")
+          [ "$PKG" = "id.nexsora.app" ] || { echo "::error::package $PKG bukan id.nexsora.app"; exit 1; }
+          [ -n "$CODE" ] || { echo "::error::versionCode tidak terbaca"; exit 1; }
+          echo "VERSION_CODE=$CODE" >> "$GITHUB_ENV"
+          cp "$APK" "$RUNNER_TEMP/Nexsora.apk"
+
+      - name: Terbitkan ke GitHub Release (android-latest)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete android-latest --yes --cleanup-tag || true
+          gh release create android-latest "$RUNNER_TEMP/Nexsora.apk" \
+            --title "NEXSORA Android (build #${VERSION_CODE})" \
+            --notes "APK build ${VERSION_CODE} ditandatangani KUNCI RILIS NEXSORA (sertifikat SHA-256 ${RELEASE_CERT_SHA256}), dibuat di mesin lokal dari commit ${{ github.sha }}. Instal di HP Android 8.0 ke atas." \
+            --target main --latest=false
+
+      - name: Hapus branch sementara
+        if: always()
+        run: git push origin --delete "${GITHUB_REF_NAME}" || true
