@@ -30,6 +30,14 @@ data class OnlineSettings(
     val timeoutSec: Int = 60,
 )
 
+/** Tata letak chat di atas latar karakter. */
+enum class ChatLayout(val label: String) {
+    /** Chat penuh dengan gelembung tembus pandang di atas karakter. */
+    TRANSPARENT("Transparan"),
+    /** Chat ringkas di bagian bawah; karakter terlihat utuh. */
+    IMMERSIVE("Imersif"),
+}
+
 /** Info profil yang diisi pengguna sendiri; disimpan hanya di perangkat. */
 data class UserProfile(
     val name: String = "",
@@ -61,4 +69,9 @@ data class AppSettings(
     val avatarEnabled: Boolean = true,
     /** Avatar layar sambutan memakai video loop (karakter bergerak), bukan gambar diam. */
     val avatarVideo: Boolean = true,
+    /** Karakter NEXSORA seluruh badan sebagai latar layar chat. */
+    val chatBackground: Boolean = true,
+    /** Latar bergerak (video) atau gambar diam (hemat baterai). */
+    val chatBackgroundVideo: Boolean = true,
+    val chatLayout: ChatLayout = ChatLayout.TRANSPARENT,
 )

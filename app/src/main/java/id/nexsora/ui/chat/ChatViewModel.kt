@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import id.nexsora.ai.EngineKind
 import id.nexsora.ai.Role
 import id.nexsora.ai.local.ModelState
+import id.nexsora.data.ChatLayout
 import id.nexsora.data.SessionInfo
 import id.nexsora.data.StoredMessage
 import id.nexsora.di.AppContainer
@@ -117,6 +118,11 @@ class ChatViewModel(private val c: AppContainer) : ViewModel() {
     }
 
     fun respondConfirmation(allowed: Boolean) = c.confirmations.respond(allowed)
+
+    /** Ganti cepat antara chat transparan penuh dan mode imersif (chat ringkas di bawah). */
+    fun toggleImmersive() = c.settings.update {
+        it.copy(chatLayout = if (it.chatLayout == ChatLayout.IMMERSIVE) ChatLayout.TRANSPARENT else ChatLayout.IMMERSIVE)
+    }
 
     fun stopSpeaking() {
         c.tts.stop()

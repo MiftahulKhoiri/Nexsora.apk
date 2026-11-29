@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -42,6 +43,8 @@ import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.FlashlightOn
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Mic
@@ -81,7 +84,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -95,7 +102,9 @@ import id.nexsora.ai.local.ModelState
 import id.nexsora.orchestrator.AgentStatus
 import id.nexsora.task.Task
 import id.nexsora.task.TaskStatus
+import id.nexsora.data.ChatLayout
 import id.nexsora.ui.avatar.AnimatedAvatar
+import id.nexsora.ui.avatar.CharacterBackground
 import id.nexsora.ui.avatar.AvatarMood
 import id.nexsora.ui.theme.NxColors
 import kotlinx.coroutines.launch
@@ -133,15 +142,19 @@ fun ChatScreen(vm: ChatViewModel, onOpenSettings: () -> Unit, onOpenSessions: ()
         if (state.messages.isNotEmpty()) listState.animateScrollToItem(state.messages.size - 1)
     }
 
+    val bg = settings.chatBackground
+    val immersive = bg && settings.chatLayout == ChatLayout.IMMERSIVE
+    Box(Modifier.fillMaxSize()) {
+    if (bg) CharacterBackground(mood, settings.chatBackgroundVideo, immersive)
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = if (bg) Color.Transparent else MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             Column {
                 CenterAlignedTopAppBar(
                     title = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (settings.avatarEnabled) {
+                            if (settings.avatarEnabled && !bg) {
                                 AnimatedAvatar(mood, 34.dp, tilt = false)
                                 Spacer(Modifier.size(8.dp))
                             }
@@ -161,9 +174,19 @@ fun ChatScreen(vm: ChatViewModel, onOpenSettings: () -> Unit, onOpenSessions: ()
                         IconButton(onClick = { confirmDelete = true }, enabled = state.messages.isNotEmpty()) {
                             Icon(Icons.Filled.Delete, "Hapus percakapan")
                         }
+                        if (bg) {
+                            IconButton(onClick = vm::toggleImmersive) {
+                                Icon(
+                                    if (immersive) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen,
+                                    if (immersive) "Chat penuh" else "Mode imersif",
+                                )
+                            }
+                        }
                         IconButton(onClick = onOpenSettings) { Icon(Icons.Filled.Settings, "Pengaturan") }
                     },
-                    colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+                    colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
+                        containerColor = if (bg) Color.Transparent else MaterialTheme.colorScheme.background,
+                    ),
                 )
                 StatusRow(
                     modeLabel = settings.mode.label,
@@ -198,7 +221,8 @@ fun ChatScreen(vm: ChatViewModel, onOpenSettings: () -> Unit, onOpenSessions: ()
         },
         bottomBar = {
             Column(
-                Modifier.background(MaterialTheme.colorScheme.background).navigationBarsPadding().imePadding()
+                Modifier.background(if (bg) Color.Transparent else MaterialTheme.colorScheme.background)
+                    .navigationBarsPadding().imePadding()
             ) {
                 QuickTools(enabled = !state.busy) { vm.send(it) }
                 Row(
@@ -229,8 +253,8 @@ fun ChatScreen(vm: ChatViewModel, onOpenSettings: () -> Unit, onOpenSessions: ()
                             if (!state.busy) { vm.send(input); input = "" }
                         }),
                         colors = OutlinedTextFieldDefaults.colors(
-                            unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                            focusedContainerColor = MaterialTheme.colorScheme.surface,
+                            unfocusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = if (bg) 0.72f else 1f),
+                            focusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = if (bg) 0.85f else 1f),
                         ),
                     )
                     Spacer(Modifier.size(8.dp))
@@ -252,25 +276,34 @@ fun ChatScreen(vm: ChatViewModel, onOpenSettings: () -> Unit, onOpenSessions: ()
         if (state.messages.isEmpty()) {
             EmptyState(
                 Modifier.padding(padding), local, vm.onlineReason(),
-                showAvatar = settings.avatarEnabled, mood = mood, video = settings.avatarVideo,
+                // Dengan latar karakter, kartu avatar tidak perlu (karakter sudah tampil penuh).
+                showAvatar = settings.avatarEnabled && !bg, mood = mood, video = settings.avatarVideo,
                 callName = settings.profile.callName.ifBlank { settings.profile.name },
+                alignBottom = bg,
             )
         } else {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize().padding(padding),
-                contentPadding = PaddingValues(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(state.messages, key = { it.key }) { m ->
-                    when {
-                        m.task != null -> TaskCard(m.task)
-                        m.isNote -> NoteLine(m.text)
-                        else -> Bubble(m)
+            Box(Modifier.fillMaxSize().padding(padding)) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .fillMaxHeight(if (immersive) 0.42f else 1f)
+                        .then(if (bg) Modifier.fadingTopEdge(if (immersive) 0.30f else 0.08f) else Modifier),
+                    contentPadding = PaddingValues(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(state.messages, key = { it.key }) { m ->
+                        when {
+                            m.task != null -> TaskCard(m.task, glass = bg)
+                            m.isNote -> NoteLine(m.text)
+                            else -> Bubble(m, glass = bg)
+                        }
                     }
                 }
             }
         }
+    }
     }
 
     if (confirmDelete) {
@@ -391,7 +424,7 @@ private fun QuickTools(enabled: Boolean, onCommand: (String) -> Unit) {
 }
 
 @Composable
-private fun Bubble(m: UiMessage) {
+private fun Bubble(m: UiMessage, glass: Boolean = false) {
     val isUser = m.role == Role.USER
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start) {
         Column(
@@ -399,6 +432,7 @@ private fun Bubble(m: UiMessage) {
                 .clip(RoundedCornerShape(18.dp, 18.dp, if (isUser) 4.dp else 18.dp, if (isUser) 18.dp else 4.dp))
                 .background(
                     if (isUser) Brush.linearGradient(listOf(NxColors.Cyan.copy(alpha = 0.85f), NxColors.Violet.copy(alpha = 0.85f)))
+                    else if (glass) Brush.linearGradient(listOf(NxColors.SurfaceHigh.copy(alpha = 0.74f), NxColors.Surface.copy(alpha = 0.62f)))
                     else Brush.linearGradient(listOf(NxColors.SurfaceHigh, NxColors.Surface))
                 )
                 .padding(horizontal = 14.dp, vertical = 10.dp)
@@ -423,11 +457,11 @@ private fun NoteLine(text: String) {
 }
 
 @Composable
-private fun TaskCard(task: Task) {
+private fun TaskCard(task: Task, glass: Boolean = false) {
     val shape = RoundedCornerShape(14.dp)
     Column(
         Modifier.fillMaxWidth().clip(shape).border(1.dp, NxColors.Violet.copy(alpha = 0.4f), shape)
-            .background(NxColors.Surface).padding(12.dp)
+            .background(NxColors.Surface.copy(alpha = if (glass) 0.72f else 1f)).padding(12.dp)
     ) {
         Text("TUGAS • ${statusLabel(task.status)}", fontSize = 11.sp, color = NxColors.Violet, fontWeight = FontWeight.Bold)
         if (task.description.isNotBlank()) Text(task.description, fontSize = 13.sp, modifier = Modifier.padding(vertical = 4.dp))
@@ -475,10 +509,11 @@ private fun EmptyState(
     mood: AvatarMood,
     video: Boolean,
     callName: String,
+    alignBottom: Boolean = false,
 ) {
     Column(
         modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
-        verticalArrangement = Arrangement.Center,
+        verticalArrangement = if (alignBottom) Arrangement.Bottom else Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         if (showAvatar) {
@@ -508,3 +543,14 @@ private fun EmptyState(
         }
     }
 }
+
+/** Memudarkan tepi atas daftar chat agar menyatu dengan latar karakter. */
+private fun Modifier.fadingTopEdge(fraction: Float): Modifier = this
+    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+    .drawWithContent {
+        drawContent()
+        drawRect(
+            Brush.verticalGradient(0f to Color.Transparent, fraction to Color.Black),
+            blendMode = BlendMode.DstIn,
+        )
+    }

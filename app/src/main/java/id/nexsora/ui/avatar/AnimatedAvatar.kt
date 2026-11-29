@@ -71,6 +71,9 @@ private fun styleOf(mood: AvatarMood) = when (mood) {
     AvatarMood.ERROR -> MoodStyle(NxColors.Error, 4000, 3000, 0.02f, 1600, 0.9f)
 }
 
+/** Kecepatan video karakter untuk suasana ini (lebih cepat saat AI berpikir/bekerja). */
+fun AvatarMood.videoSpeed(): Float = styleOf(this).videoSpeed
+
 /** Nilai animasi (dibaca saat menggambar, bukan saat komposisi, agar ringan). */
 private class AvatarAnim(
     val breathe: State<Float>,

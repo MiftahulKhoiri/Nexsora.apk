@@ -61,6 +61,9 @@ class SettingsRepository(context: Context) {
             ),
             avatarEnabled = prefs.getBoolean("avatar_enabled", d.avatarEnabled),
             avatarVideo = prefs.getBoolean("avatar_video", d.avatarVideo),
+            chatBackground = prefs.getBoolean("chat_bg", d.chatBackground),
+            chatBackgroundVideo = prefs.getBoolean("chat_bg_video", d.chatBackgroundVideo),
+            chatLayout = enumOr(prefs.getString("chat_layout", null), d.chatLayout),
         )
     }
 
@@ -96,6 +99,9 @@ class SettingsRepository(context: Context) {
             .putBoolean("profile_share_online", s.profile.shareWithOnline)
             .putBoolean("avatar_enabled", s.avatarEnabled)
             .putBoolean("avatar_video", s.avatarVideo)
+            .putBoolean("chat_bg", s.chatBackground)
+            .putBoolean("chat_bg_video", s.chatBackgroundVideo)
+            .putString("chat_layout", s.chatLayout.name)
             .apply()
     }
 

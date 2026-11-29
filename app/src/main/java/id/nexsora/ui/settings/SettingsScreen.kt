@@ -122,6 +122,42 @@ fun SettingsScreen(c: AppContainer, onBack: () -> Unit) {
             }
 
             item {
+                Section("Tampilan") {
+                    Toggle(
+                        "Latar karakter NEXSORA",
+                        "Karakter seluruh badan sebagai latar layar chat, chat tampil tembus pandang di atasnya",
+                        s.chatBackground,
+                    ) { v -> update { it.copy(chatBackground = v) } }
+                    if (s.chatBackground) {
+                        Toggle(
+                            "Latar bergerak (video)",
+                            "Matikan untuk memakai gambar diam (lebih hemat baterai)",
+                            s.chatBackgroundVideo,
+                        ) { v -> update { it.copy(chatBackgroundVideo = v) } }
+                        Text("Tata letak chat", fontWeight = FontWeight.SemiBold)
+                        for (layout in id.nexsora.data.ChatLayout.entries) {
+                            Row(
+                                Modifier.fillMaxWidth().clickable { update { it.copy(chatLayout = layout) } },
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                RadioButton(selected = s.chatLayout == layout, onClick = { update { it.copy(chatLayout = layout) } })
+                                Column {
+                                    Text(layout.label)
+                                    Text(
+                                        when (layout) {
+                                            id.nexsora.data.ChatLayout.TRANSPARENT -> "Chat penuh, gelembung kaca tembus pandang"
+                                            id.nexsora.data.ChatLayout.IMMERSIVE -> "Chat ringkas di bawah, karakter terlihat utuh (bisa diganti cepat dari tombol ⛶ di layar chat)"
+                                        },
+                                        fontSize = 12.sp, color = NxColors.TextDim,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            item {
                 Section("Mode AI") {
                     for (mode in AIMode.entries) {
                         Row(
