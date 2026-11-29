@@ -7,8 +7,11 @@ import id.nexsora.ai.online.NetworkStatus
 import id.nexsora.ai.online.OnlineAIEngine
 import id.nexsora.ai.online.OpenAICompatibleProvider
 import id.nexsora.data.OnlineSettings
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
+import okhttp3.ResponseBody.Companion.asResponseBody
+import okio.buffer
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
@@ -64,6 +67,40 @@ class OpenAICompatClientTest {
     @Test fun emptyContentIsInvalid() = runTest {
         server.enqueue(MockResponse().setBody("""{"choices":[{"message":{"content":""}}]}"""))
         assertTrue((client.chat(base(), null, "m", req, 5_000) as ChatResult.Err).error is AIError.InvalidResponse)
+    }
+
+    /**
+     * Regresi: di Android, membaca body di thread UI = NetworkOnMainThreadException (tanpa pesan),
+     * tampil sebagai "Gagal terhubung". Body wajib dibaca di thread lain, bukan thread pemanggil.
+     */
+    @Test fun responseBodyIsReadOffCallerThread() {
+        val readThreads = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val http = OkHttpClient.Builder().addNetworkInterceptor { chain ->
+            val resp = chain.proceed(chain.request())
+            val body = resp.body!!
+            val source = object : okio.ForwardingSource(body.source()) {
+                override fun read(sink: okio.Buffer, byteCount: Long): Long {
+                    readThreads += Thread.currentThread().name
+                    return super.read(sink, byteCount)
+                }
+            }
+            resp.newBuilder().body(source.buffer().asResponseBody(body.contentType(), body.contentLength())).build()
+        }.build()
+        val ui = java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "fake-ui") }
+        val uiDispatcher = ui.asCoroutineDispatcher()
+        try {
+            server.enqueue(MockResponse().setBody("""{"data":[{"id":"m1"}]}"""))
+            server.enqueue(MockResponse().setBody("""{"choices":[{"message":{"content":"ok"}}]}"""))
+            val c = OpenAICompatClient(http)
+            kotlinx.coroutines.runBlocking(uiDispatcher) {
+                assertEquals(listOf("m1"), c.listModels(base(), null).getOrThrow())
+                assertTrue(c.chat(base(), null, "m", req, 5_000) is ChatResult.Ok)
+            }
+            assertTrue("body tidak terbaca sama sekali", readThreads.isNotEmpty())
+            assertTrue("body dibaca di thread pemanggil: $readThreads", readThreads.none { it == "fake-ui" })
+        } finally {
+            ui.shutdownNow()
+        }
     }
 
     @Test fun reasoningOnlyGivesClearError() = runTest {

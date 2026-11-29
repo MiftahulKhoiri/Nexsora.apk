@@ -80,18 +80,17 @@ class OpenAICompatClient(private val http: OkHttpClient) {
         val client = http.newBuilder().callTimeout(timeoutMs, TimeUnit.MILLISECONDS)
             .readTimeout(timeoutMs, TimeUnit.MILLISECONDS).build()
         return try {
-            client.newCall(req).await().use { resp ->
+            client.newCall(req).executeIo { resp ->
                 val text = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) {
                     val msg = Redactor.redact(extractErrorMessage(text) ?: "HTTP ${resp.code}", listOfNotNull(apiKey))
-                    return ChatResult.Err(AIError.Api(resp.code, msg.take(300)), resp.code == 429 || resp.code >= 500)
-                }
-                parseCompletion(text, model)
+                    ChatResult.Err(AIError.Api(resp.code, msg.take(300)), resp.code == 429 || resp.code >= 500)
+                } else parseCompletion(text, model)
             }
         } catch (e: java.io.InterruptedIOException) {
             ChatResult.Err(AIError.Timeout("Tidak ada balasan dalam ${timeoutMs / 1000} detik"), false)
         } catch (e: IOException) {
-            ChatResult.Err(AIError.Network(Redactor.redact(e.message ?: "Gagal terhubung", listOfNotNull(apiKey))), true)
+            ChatResult.Err(AIError.Network(Redactor.redact(describe(e), listOfNotNull(apiKey))), true)
         }
     }
 
@@ -110,19 +109,23 @@ class OpenAICompatClient(private val http: OkHttpClient) {
             .build()
         val client = http.newBuilder().callTimeout(timeoutMs, TimeUnit.MILLISECONDS).build()
         return try {
-            client.newCall(req).await().use { resp ->
-                if (!resp.isSuccessful) return Result.failure(IOException("HTTP ${resp.code}"))
-                val root = json.parseToJsonElement(resp.body?.string().orEmpty()).jsonObject
-                val models = (root["data"] as? JsonArray).orEmpty().mapNotNull { el ->
-                    val o = el as? JsonObject ?: return@mapNotNull null
-                    val id = o["id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
-                    val status = (o["status"] as? JsonObject)?.get("value")?.let { (it as? JsonPrimitive)?.contentOrNull }
-                    ServerModel(id, status)
+            client.newCall(req).executeIo { resp ->
+                if (!resp.isSuccessful) Result.failure(IOException("HTTP ${resp.code}"))
+                else {
+                    val root = json.parseToJsonElement(resp.body?.string().orEmpty()).jsonObject
+                    val models = (root["data"] as? JsonArray).orEmpty().mapNotNull { el ->
+                        val o = el as? JsonObject ?: return@mapNotNull null
+                        val id = o["id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+                        val status = (o["status"] as? JsonObject)?.get("value")?.let { (it as? JsonPrimitive)?.contentOrNull }
+                        ServerModel(id, status)
+                    }
+                    Result.success(models)
                 }
-                Result.success(models)
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
-            Result.failure(IOException(Redactor.redact(e.message ?: "Gagal terhubung", listOfNotNull(apiKey))))
+            Result.failure(IOException(Redactor.redact(describe(e), listOfNotNull(apiKey))))
         }
     }
 
@@ -133,12 +136,14 @@ class OpenAICompatClient(private val http: OkHttpClient) {
         val req = Request.Builder().url("$root/models/$action").post(body).build()
         val client = http.newBuilder().callTimeout(timeoutMs, TimeUnit.MILLISECONDS).build()
         return try {
-            client.newCall(req).await().use { resp ->
+            client.newCall(req).executeIo { resp ->
                 if (resp.isSuccessful) Result.success(Unit)
                 else Result.failure(IOException(extractErrorMessage(resp.body?.string().orEmpty()) ?: "HTTP ${resp.code}"))
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
-            Result.failure(IOException(e.message ?: "Gagal terhubung"))
+            Result.failure(IOException(describe(e)))
         }
     }
 
@@ -170,6 +175,17 @@ class OpenAICompatClient(private val http: OkHttpClient) {
         }
     }.getOrNull()
 }
+
+/** Pesan error yang tidak pernah kosong: beberapa exception Android tidak punya message. */
+internal fun describe(e: Throwable): String =
+    e.message?.takeIf { it.isNotBlank() } ?: (e.cause?.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName)
+
+/**
+ * Jalankan request DAN baca body di Dispatchers.IO. Membaca body di thread UI memicu
+ * NetworkOnMainThreadException di Android (exception tanpa pesan → dulu tampil "Gagal terhubung").
+ */
+internal suspend fun <T> Call.executeIo(block: (Response) -> T): T =
+    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { await().use(block) }
 
 private suspend fun Call.await(): Response = suspendCancellableCoroutine { cont ->
     enqueue(object : Callback {

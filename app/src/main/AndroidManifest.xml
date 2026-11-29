@@ -4,6 +4,8 @@
     <!-- Hanya permission minimum. Semuanya "normal" (tidak butuh dialog runtime). -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Pembaruan dari dalam aplikasi (APK dari GitHub Releases milik proyek ini). -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!--
         Package visibility (Android 11+): NEXSORA hanya perlu melihat aplikasi yang punya
@@ -52,5 +54,9 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <receiver
+            android:name=".data.update.InstallResultReceiver"
+            android:exported="false" />
     </application>
 </manifest>

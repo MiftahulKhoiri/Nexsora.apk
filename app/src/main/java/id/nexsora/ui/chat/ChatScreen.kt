@@ -101,6 +101,7 @@ fun ChatScreen(vm: ChatViewModel, onOpenSettings: () -> Unit) {
     val local by vm.localModelState.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     val confirmation by vm.confirmations.collectAsStateWithLifecycle()
+    val update by id.nexsora.data.update.UpdateChecker.available.collectAsStateWithLifecycle()
     var input by rememberSaveable { mutableStateOf("") }
     val listState = rememberLazyListState()
     val snackbar = remember { SnackbarHostState() }
@@ -146,6 +147,23 @@ fun ChatScreen(vm: ChatViewModel, onOpenSettings: () -> Unit) {
                     onRefreshLocal = vm::refreshLocal,
                 )
                 if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 4.dp))
+                update?.let { rel ->
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(NxColors.Success.copy(alpha = 0.12f))
+                            .clickable(onClick = onOpenSettings)
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Filled.Sync, null, Modifier.size(16.dp), tint = NxColors.Success)
+                        Spacer(Modifier.size(8.dp))
+                        Text(
+                            "Pembaruan tersedia (build ${rel.build}). Ketuk untuk memperbarui.",
+                            fontSize = 12.sp, color = NxColors.Success,
+                        )
+                    }
+                }
             }
         },
         bottomBar = {

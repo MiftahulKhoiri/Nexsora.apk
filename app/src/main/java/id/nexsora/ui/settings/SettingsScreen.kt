@@ -81,6 +81,10 @@ fun SettingsScreen(c: AppContainer, onBack: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {
+                Section("Pembaruan aplikasi") { UpdateSection() }
+            }
+
+            item {
                 Section("Mode AI") {
                     for (mode in AIMode.entries) {
                         Row(

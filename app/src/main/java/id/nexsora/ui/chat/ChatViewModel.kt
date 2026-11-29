@@ -51,6 +51,8 @@ class ChatViewModel(private val c: AppContainer) : ViewModel() {
             _state.update { it.copy(messages = c.memory.messages.value.map(::fromStored)) }
             c.localModelManager.refresh()
         }
+        // Cek pembaruan APK di GitHub Releases (dibatasi 30 menit, gagal jaringan diabaikan).
+        viewModelScope.launch { runCatching { id.nexsora.data.update.UpdateChecker.check() } }
         // Riwayat dihapus dari Pengaturan → kosongkan layar chat juga.
         viewModelScope.launch {
             c.memory.messages.collect { stored ->
