@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Cleartext (HTTP) diizinkan karena AI lokal (llama.cpp server di Termux atau di PC/Raspberry Pi
+    pada jaringan rumah) umumnya berjalan tanpa TLS. Provider AI ONLINE divalidasi di kode:
+    endpoint online wajib HTTPS kecuali alamatnya lokal/privat (lihat EndpointPolicy).
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Nexsora" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/nx_background</item>
+        <item name="android:statusBarColor">@color/nx_background</item>
+        <item name="android:navigationBarColor">@color/nx_background</item>
+    </style>
+</resources>
