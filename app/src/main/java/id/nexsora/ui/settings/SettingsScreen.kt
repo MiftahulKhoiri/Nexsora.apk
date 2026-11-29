@@ -199,6 +199,7 @@ fun SettingsScreen(c: AppContainer, onBack: () -> Unit) {
                         ModelState.Checking -> "Memeriksa…" to NxColors.Warning
                         is ModelState.Loading -> "Memuat ${st.modelName} ke RAM server…" to NxColors.Warning
                         is ModelState.NotLoaded -> "${st.modelName} belum dimuat (dimuat otomatis saat dipakai)" to NxColors.Warning
+                        is ModelState.NeedsSelection -> "Belum ada model dipilih — tekan \"Pilih model dari server\"" to NxColors.Warning
                         ModelState.Disabled -> "Nonaktif" to NxColors.TextDim
                         ModelState.Released -> "Dilepas (tidak dipakai)" to NxColors.TextDim
                         ModelState.Unknown -> "Belum diperiksa" to NxColors.TextDim
@@ -224,6 +225,15 @@ fun SettingsScreen(c: AppContainer, onBack: () -> Unit) {
                     IntSetting("Panjang konteks (token)", s.local.contextTokens, 512, 131072) { v -> update { it.copy(local = it.local.copy(contextTokens = v)) } }
                     IntSetting("Maks token jawaban", s.local.maxTokens, 32, 8192) { v -> update { it.copy(local = it.local.copy(maxTokens = v)) } }
                     IntSetting("Timeout inference (detik)", s.local.timeoutSec, 5, 900) { v -> update { it.copy(local = it.local.copy(timeoutSec = v)) } }
+                    IntSetting("Lepas model otomatis setelah tidak dipakai (menit, 0 = mati)", s.local.autoUnloadMinutes, 0, 240) { v ->
+                        update { it.copy(local = it.local.copy(autoUnloadMinutes = v)) }
+                    }
+                    Text(
+                        "Hemat RAM server: NEXSORA hanya menjaga satu model. Model lama yang dimuat NEXSORA dibongkar sebelum " +
+                            "model lain dimuat; model yang dimuat aplikasi lain tidak disentuh. Tiap model juga memakai RAM untuk " +
+                            "konteks server (preset -c), sering lebih besar dari ukuran file modelnya.",
+                        fontSize = 12.sp, color = NxColors.TextDim,
+                    )
                     FloatSetting("Temperature", s.local.temperature) { v -> update { it.copy(local = it.local.copy(temperature = v)) } }
                     Toggle("Matikan mode berpikir", "Untuk model penalaran (Qwen3, dll.): jawaban jauh lebih cepat di CPU", s.local.disableThinking) { v ->
                         update { it.copy(local = it.local.copy(disableThinking = v)) }

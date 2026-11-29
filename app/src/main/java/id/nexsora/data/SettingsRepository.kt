@@ -38,6 +38,7 @@ class SettingsRepository(context: Context) {
                 maxTokens = prefs.getInt("local_max_tokens", d.local.maxTokens),
                 timeoutSec = prefs.getInt("local_timeout", d.local.timeoutSec),
                 disableThinking = prefs.getBoolean("local_no_think", d.local.disableThinking),
+                autoUnloadMinutes = prefs.getInt("local_auto_unload", d.local.autoUnloadMinutes),
             ),
             online = OnlineSettings(
                 enabled = prefs.getBoolean("online_enabled", d.online.enabled),
@@ -81,6 +82,7 @@ class SettingsRepository(context: Context) {
             .putInt("local_max_tokens", s.local.maxTokens)
             .putInt("local_timeout", s.local.timeoutSec)
             .putBoolean("local_no_think", s.local.disableThinking)
+            .putInt("local_auto_unload", s.local.autoUnloadMinutes)
             .putBoolean("online_enabled", s.online.enabled)
             .putBoolean("online_consent", s.online.consent)
             .putString("online_provider", s.online.providerId)

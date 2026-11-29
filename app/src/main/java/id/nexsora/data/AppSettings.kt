@@ -16,6 +16,8 @@ data class LocalModelSettings(
     val timeoutSec: Int = 120,
     /** Kirim `enable_thinking=false` ke template chat (model penalaran seperti Qwen3). */
     val disableThinking: Boolean = true,
+    /** Lepas model milik NEXSORA dari RAM server setelah sekian menit tidak dipakai (0 = tidak). */
+    val autoUnloadMinutes: Int = 10,
 )
 
 data class OnlineSettings(

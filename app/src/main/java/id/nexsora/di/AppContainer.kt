@@ -55,6 +55,7 @@ import id.nexsora.tools.android.TimeTool
 import id.nexsora.tools.android.TorchTool
 import id.nexsora.voice.TextToSpeechEngine
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import okhttp3.OkHttpClient
@@ -95,7 +96,27 @@ class AppContainer(context: Context) {
     }
 
     // ---------- AI ----------
-    val localModelManager = LlamaServerModelManager(aiClient, { settings.current.local })
+    /** Daftar model yang dimuat NEXSORA, disimpan permanen agar tetap bisa dibongkar setelah aplikasi ditutup paksa. */
+    private val ownedModels = object : id.nexsora.ai.local.OwnedModelsStore {
+        private val prefs = app.getSharedPreferences("nexsora_models", Context.MODE_PRIVATE)
+        override fun load(): Set<String> = prefs.getStringSet("owned", null)?.toSet() ?: emptySet()
+        override fun save(models: Set<String>) { prefs.edit().putStringSet("owned", models).apply() }
+    }
+    val localModelManager = LlamaServerModelManager(aiClient, { settings.current.local }, owned = ownedModels)
+
+    private val appScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
+
+    init {
+        // Lepas model milik NEXSORA dari RAM server bila lama tidak dipakai (seperti ai_asisten
+        // membongkar modelnya), agar model tidak menumpuk dan menghabiskan memori Raspberry Pi.
+        appScope.launch {
+            while (true) {
+                kotlinx.coroutines.delay(60_000)
+                val minutes = settings.current.local.autoUnloadMinutes
+                if (minutes > 0) runCatching { localModelManager.unloadIfIdle(minutes * 60_000L) }
+            }
+        }
+    }
     val localEngine = LocalAIEngine(aiClient, localModelManager) { settings.current.local }
     val onlineEngine = OnlineAIEngine(
         providers = listOf(OpenAICompatibleProvider(aiClient)),

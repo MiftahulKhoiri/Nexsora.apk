@@ -1,6 +1,7 @@
 package id.nexsora.ai
 
 import id.nexsora.ai.http.OpenAICompatClient
+import id.nexsora.ai.local.InMemoryOwnedModels
 import id.nexsora.ai.local.LlamaServerModelManager
 import id.nexsora.ai.local.LocalAIEngine
 import id.nexsora.ai.local.ModelState
@@ -40,14 +41,68 @@ class LocalModelManagerTest {
         server.enqueue(MockResponse().setBody("""{"success":true}"""))
         server.enqueue(models("loading"))
         server.enqueue(models("loaded"))
-        val m = LlamaServerModelManager(client, { cfg() }, pollMs = 1)
+        val m = LlamaServerModelManager(client, { cfg("qwen") }, pollMs = 1)
         val s = m.load() as ModelState.Ready
         assertEquals("qwen", s.modelName)
+        assertEquals(setOf("qwen"), m.ownedModels)
         assertTrue(s.managed)
         server.takeRequest()
         val loadReq = server.takeRequest()
         assertEquals("/models/load", loadReq.path)
         assertTrue(loadReq.body.readUtf8().contains("\"qwen\""))
+    }
+
+    /** Regresi crash Pi: nama model kosong tidak boleh memuat model pertama diam-diam. */
+    @Test fun blankNameWithNothingLoadedAsksForSelection() = runBlocking {
+        server.enqueue(models("unloaded"))
+        val s = LlamaServerModelManager(client, { cfg() }).load()
+        assertEquals(listOf("qwen", "gemma"), (s as ModelState.NeedsSelection).available)
+        assertEquals(1, server.requestCount) // hanya GET /v1/models, tidak ada /models/load
+    }
+
+    /** Regresi crash Pi: ganti model → model lama MILIK NEXSORA dibongkar dulu, baru model baru dimuat. */
+    @Test fun switchingModelUnloadsPreviousOwnedModelFirst() = runBlocking {
+        val store = InMemoryOwnedModels().apply { save(setOf("gemma")) }
+        server.enqueue(MockResponse().setBody(
+            """{"data":[{"id":"qwen","status":{"value":"unloaded"}},{"id":"gemma","status":{"value":"loaded"}}]}"""
+        ))
+        server.enqueue(MockResponse().setBody("""{"success":true}""")) // unload gemma
+        server.enqueue(MockResponse().setBody("""{"success":true}""")) // load qwen
+        server.enqueue(models("loaded"))
+        val m = LlamaServerModelManager(client, { cfg("qwen") }, pollMs = 1, owned = store)
+        assertTrue(m.load() is ModelState.Ready)
+        assertEquals("/v1/models", server.takeRequest().path)
+        val unload = server.takeRequest()
+        assertEquals("/models/unload", unload.path)
+        assertTrue(unload.body.readUtf8().contains("\"gemma\""))
+        assertEquals("/models/load", server.takeRequest().path)
+        assertEquals(setOf("qwen"), store.load())
+    }
+
+    @Test fun modelsLoadedByOtherAppsAreNotUnloaded() = runBlocking {
+        server.enqueue(MockResponse().setBody(
+            """{"data":[{"id":"qwen","status":{"value":"unloaded"}},{"id":"gemma","status":{"value":"loaded"}}]}"""
+        ))
+        server.enqueue(MockResponse().setBody("""{"success":true}""")) // load qwen
+        server.enqueue(models("loaded"))
+        val m = LlamaServerModelManager(client, { cfg("qwen") }, pollMs = 1)
+        m.load()
+        server.takeRequest()
+        assertEquals("/models/load", server.takeRequest().path) // tidak ada /models/unload untuk gemma
+    }
+
+    @Test fun idleOwnedModelIsReleasedAfterTimeout() = runBlocking {
+        var now = 0L
+        val store = InMemoryOwnedModels().apply { save(setOf("qwen")) }
+        val m = LlamaServerModelManager(client, { cfg("qwen") }, clock = { now }, owned = store)
+        now = 5 * 60_000L
+        assertTrue(m.unloadIfIdle(10 * 60_000L).isEmpty())
+        assertEquals(0, server.requestCount)
+        now = 11 * 60_000L
+        server.enqueue(MockResponse().setBody("""{"success":true}"""))
+        assertEquals(listOf("qwen"), m.unloadIfIdle(10 * 60_000L))
+        assertEquals("/models/unload", server.takeRequest().path)
+        assertTrue(store.load().isEmpty())
     }
 
     @Test fun unknownConfiguredModelReported() = runBlocking {

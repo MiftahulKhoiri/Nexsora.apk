@@ -367,6 +367,7 @@ private fun StatusRow(
             ModelState.Checking -> "LOKAL • memeriksa…" to NxColors.Warning
             is ModelState.Loading -> "LOKAL • memuat ${local.modelName.take(18)}…" to NxColors.Warning
             is ModelState.NotLoaded -> "LOKAL • belum dimuat" to NxColors.Warning
+            is ModelState.NeedsSelection -> "LOKAL • pilih model" to NxColors.Warning
             ModelState.Disabled -> "LOKAL • mati" to NxColors.TextDim
             ModelState.Released -> "LOKAL • dilepas" to NxColors.TextDim
             ModelState.Unknown -> "LOKAL • ?" to NxColors.TextDim
@@ -548,7 +549,13 @@ private fun EmptyState(
             color = NxColors.TextDim,
         )
         Spacer(Modifier.size(16.dp))
-        if (local !is ModelState.Ready && local !is ModelState.NotLoaded && local !is ModelState.Loading) {
+        if (local is ModelState.NeedsSelection) {
+            Text(
+                "Pilih model AI lokal dulu: Pengaturan → AI Lokal → Pilih model dari server. " +
+                    "NEXSORA hanya memuat satu model agar RAM server tidak habis.",
+                fontSize = 13.sp, color = NxColors.Warning,
+            )
+        } else if (local !is ModelState.Ready && local !is ModelState.NotLoaded && local !is ModelState.Loading) {
             Text(
                 "AI lokal belum terhubung. Jalankan llama-server di Termux (lihat Pengaturan → AI Lokal). " +
                     "Sementara itu perintah dasar tetap bisa dijalankan tanpa AI.",
