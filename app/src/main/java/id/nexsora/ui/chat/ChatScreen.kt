@@ -27,13 +27,17 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.AddComment
 import androidx.compose.material.icons.filled.BatteryFull
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Error
@@ -91,12 +95,14 @@ import id.nexsora.ai.local.ModelState
 import id.nexsora.orchestrator.AgentStatus
 import id.nexsora.task.Task
 import id.nexsora.task.TaskStatus
+import id.nexsora.ui.avatar.AnimatedAvatar
+import id.nexsora.ui.avatar.AvatarMood
 import id.nexsora.ui.theme.NxColors
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ChatScreen(vm: ChatViewModel, onOpenSettings: () -> Unit) {
+fun ChatScreen(vm: ChatViewModel, onOpenSettings: () -> Unit, onOpenSessions: () -> Unit) {
     val state by vm.state.collectAsStateWithLifecycle()
     val local by vm.localModelState.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
@@ -106,6 +112,15 @@ fun ChatScreen(vm: ChatViewModel, onOpenSettings: () -> Unit) {
     val listState = rememberLazyListState()
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    var confirmDelete by remember { mutableStateOf(false) }
+    val mood = when {
+        state.speaking -> AvatarMood.SPEAKING
+        state.busy && (state.status == AgentStatus.EXECUTING || state.status == AgentStatus.WAITING) -> AvatarMood.WORKING
+        state.busy -> AvatarMood.THINKING
+        state.status == AgentStatus.FAILED -> AvatarMood.ERROR
+        state.status == AgentStatus.SUCCESS -> AvatarMood.SUCCESS
+        else -> AvatarMood.IDLE
+    }
 
     val speech = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         if (r.resultCode == Activity.RESULT_OK) {
@@ -125,12 +140,27 @@ fun ChatScreen(vm: ChatViewModel, onOpenSettings: () -> Unit) {
             Column {
                 CenterAlignedTopAppBar(
                     title = {
-                        Text(
-                            "NEXSORA", fontWeight = FontWeight.Bold, letterSpacing = 4.sp,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (settings.avatarEnabled) {
+                                AnimatedAvatar(mood, 34.dp, tilt = false)
+                                Spacer(Modifier.size(8.dp))
+                            }
+                            Text(
+                                "NEXSORA", fontWeight = FontWeight.Bold, letterSpacing = 3.sp,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = onOpenSessions) { Icon(Icons.Filled.History, "Riwayat sesi") }
                     },
                     actions = {
+                        IconButton(onClick = vm::newSession, enabled = state.messages.isNotEmpty()) {
+                            Icon(Icons.Filled.AddComment, "Sesi baru")
+                        }
+                        IconButton(onClick = { confirmDelete = true }, enabled = state.messages.isNotEmpty()) {
+                            Icon(Icons.Filled.Delete, "Hapus percakapan")
+                        }
                         IconButton(onClick = onOpenSettings) { Icon(Icons.Filled.Settings, "Pengaturan") }
                     },
                     colors = TopAppBarDefaults.centerAlignedTopAppBarColors(containerColor = MaterialTheme.colorScheme.background),
@@ -220,7 +250,11 @@ fun ChatScreen(vm: ChatViewModel, onOpenSettings: () -> Unit) {
         },
     ) { padding ->
         if (state.messages.isEmpty()) {
-            EmptyState(Modifier.padding(padding), local, vm.onlineReason())
+            EmptyState(
+                Modifier.padding(padding), local, vm.onlineReason(),
+                showAvatar = settings.avatarEnabled, mood = mood,
+                callName = settings.profile.callName.ifBlank { settings.profile.name },
+            )
         } else {
             LazyColumn(
                 state = listState,
@@ -237,6 +271,16 @@ fun ChatScreen(vm: ChatViewModel, onOpenSettings: () -> Unit) {
                 }
             }
         }
+    }
+
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("Hapus percakapan ini?") },
+            text = { Text("Pesan di sesi ini akan dihapus permanen. Sesi lain di Riwayat tidak terpengaruh.") },
+            confirmButton = { TextButton(onClick = { confirmDelete = false; vm.deleteCurrent() }) { Text("Hapus") } },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Batal") } },
+        )
     }
 
     confirmation?.let { req ->
@@ -423,13 +467,27 @@ private fun statusLabel(s: TaskStatus) = when (s) {
 }
 
 @Composable
-private fun EmptyState(modifier: Modifier, local: ModelState, onlineReason: String?) {
+private fun EmptyState(
+    modifier: Modifier,
+    local: ModelState,
+    onlineReason: String?,
+    showAvatar: Boolean,
+    mood: AvatarMood,
+    callName: String,
+) {
     Column(
-        modifier.fillMaxSize().padding(24.dp),
+        modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text("Halo, aku NEXSORA", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+        if (showAvatar) {
+            AnimatedAvatar(mood, 200.dp, full = true)
+            Spacer(Modifier.size(20.dp))
+        }
+        Text(
+            if (callName.isNotBlank()) "Halo, ${callName.trim()}! Aku NEXSORA" else "Halo, aku NEXSORA",
+            fontSize = 22.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary,
+        )
         Spacer(Modifier.size(8.dp))
         Text(
             "Coba: \"Buka YouTube\", \"Putar musik santai lalu buka galeri\", \"Atur volume 40%\".",

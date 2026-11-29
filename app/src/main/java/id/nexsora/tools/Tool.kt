@@ -28,6 +28,11 @@ data class ToolParameter(
     val min: Int? = null,
     val max: Int? = null,
     val allowed: List<String>? = null,
+    /**
+     * Nilai wajib berasal dari ucapan pengguna (bukan karangan AI). Bila tidak ditemukan di
+     * permintaan pengguna, langkah tidak langsung dijalankan tetapi meminta konfirmasi.
+     */
+    val grounded: Boolean = false,
 )
 
 data class ToolDefinition(

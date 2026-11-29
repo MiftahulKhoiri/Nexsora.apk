@@ -11,6 +11,7 @@ import id.nexsora.ai.PromptManager
 import id.nexsora.ai.Role
 import id.nexsora.ai.router.AIModelRouter
 import id.nexsora.core.NxLog
+import id.nexsora.data.UserProfile
 import id.nexsora.task.PlanResult
 import id.nexsora.task.Task
 import id.nexsora.task.TaskPlanner
@@ -48,9 +49,15 @@ class AIOrchestrator(
     private val toolDefinitions: () -> List<ToolDefinition>,
     private val promptBudgetChars: (EngineKind) -> Int,
     private val maxLoops: Int = 4,
+    /** Profil pengguna; dikirim ke AI lokal, ke AI online hanya bila shareWithOnline. */
+    private val profile: () -> UserProfile = { UserProfile() },
 ) {
     fun handle(userText: String, history: List<ChatMessage>): Flow<OrchestratorEvent> = flow {
-        val system = prompts.systemPrompt(toolDefinitions())
+        val tools = toolDefinitions()
+        val p = profile()
+        val systemLocal = prompts.systemPrompt(tools, p)
+        val systemOnline = if (p.shareWithOnline) systemLocal else prompts.systemPrompt(tools, null)
+        val system: (EngineKind) -> String = { kind -> if (kind == EngineKind.ONLINE) systemOnline else systemLocal }
         val conversation = (history + ChatMessage(Role.USER, userText)).toMutableList()
         var containsPrivate = history.any { it.content.contains("content://") }
         val seenPlans = mutableSetOf<String>()
@@ -83,7 +90,7 @@ class AIOrchestrator(
                         return@flow
                     }
                     conversation += ChatMessage(Role.ASSISTANT, response.text)
-                    when (val planned = planner.create(out)) {
+                    when (val planned = planner.create(out, userText)) {
                         is PlanResult.Rejected -> {
                             NxLog.w("Orchestrator", "Rencana ditolak: ${planned.reasons}")
                             conversation += prompts.rejectedPlanMessage(planned.reasons)
@@ -121,13 +128,13 @@ class AIOrchestrator(
 
     /** Coba engine sesuai urutan router. Null bila semua gagal (event Final sudah dikirim). */
     private suspend fun FlowCollector<OrchestratorEvent>.generateWithFallback(
-        system: String, conversation: List<ChatMessage>, containsPrivate: Boolean,
+        system: (EngineKind) -> String, conversation: List<ChatMessage>, containsPrivate: Boolean,
     ): Pair<AIResponse.Success, AIEngine>? {
         val probe = AIRequest(conversation, containsPrivateData = containsPrivate)
         val candidates = router.candidates(probe)
         val failures = mutableListOf<String>()
         for (engine in candidates) {
-            val messages = prompts.build(system, conversation, promptBudgetChars(engine.kind))
+            val messages = prompts.build(system(engine.kind), conversation, promptBudgetChars(engine.kind))
             val request = probe.copy(messages = messages)
             emit(OrchestratorEvent.Status(AgentStatus.THINKING, engine.kind))
             when (val r = engine.generate(request)) {

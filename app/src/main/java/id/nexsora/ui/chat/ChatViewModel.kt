@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import id.nexsora.ai.EngineKind
 import id.nexsora.ai.Role
 import id.nexsora.ai.local.ModelState
+import id.nexsora.data.SessionInfo
 import id.nexsora.data.StoredMessage
 import id.nexsora.di.AppContainer
 import id.nexsora.orchestrator.AgentStatus
@@ -13,6 +14,7 @@ import id.nexsora.task.Task
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -33,6 +35,8 @@ data class ChatUiState(
     val activeEngine: EngineKind? = null,
     val statusDetail: String = "",
     val busy: Boolean = false,
+    /** True saat TTS sedang membacakan jawaban (dipakai animasi avatar). */
+    val speaking: Boolean = false,
 )
 
 class ChatViewModel(private val c: AppContainer) : ViewModel() {
@@ -41,6 +45,8 @@ class ChatViewModel(private val c: AppContainer) : ViewModel() {
     val localModelState: StateFlow<ModelState> = c.localModelManager.state
     val settings = c.settings.settings
     val confirmations = c.confirmations.pending
+    val sessions: StateFlow<List<SessionInfo>> = c.memory.sessions
+    val currentSessionId: StateFlow<String> = c.memory.currentId
 
     private var job: Job? = null
     private var counter = 0L
@@ -48,16 +54,14 @@ class ChatViewModel(private val c: AppContainer) : ViewModel() {
     init {
         viewModelScope.launch {
             c.memory.load()
-            _state.update { it.copy(messages = c.memory.messages.value.map(::fromStored)) }
+            reloadFromMemory()
             c.localModelManager.refresh()
         }
         // Cek pembaruan APK di GitHub Releases (dibatasi 30 menit, gagal jaringan diabaikan).
         viewModelScope.launch { runCatching { id.nexsora.data.update.UpdateChecker.check() } }
-        // Riwayat dihapus dari Pengaturan → kosongkan layar chat juga.
+        // Sesi aktif berganti (sesi baru / buka riwayat / dihapus dari Pengaturan) → muat ulang layar.
         viewModelScope.launch {
-            c.memory.messages.collect { stored ->
-                if (stored.isEmpty() && !_state.value.busy) _state.update { it.copy(messages = emptyList()) }
-            }
+            c.memory.currentId.drop(1).collect { if (!_state.value.busy) reloadFromMemory() }
         }
     }
 
@@ -91,7 +95,33 @@ class ChatViewModel(private val c: AppContainer) : ViewModel() {
         _state.update { it.copy(status = AgentStatus.IDLE, busy = false, statusDetail = "") }
     }
 
+    /** Mulai sesi baru (percakapan lama tetap ada di Riwayat). */
+    fun newSession() = switchSession { c.memory.newSession() }
+
+    fun openSession(id: String) = switchSession { c.memory.openSession(id) }
+
+    /** Hapus percakapan yang sedang aktif. */
+    fun deleteCurrent() = switchSession { c.memory.clear() }
+
+    fun deleteSession(id: String) = switchSession { c.memory.deleteSession(id) }
+
+    private fun switchSession(action: suspend () -> Unit) {
+        job?.cancel()
+        c.confirmations.respond(false)
+        c.tts.stop()
+        viewModelScope.launch {
+            action()
+            _state.update { it.copy(busy = false, status = AgentStatus.IDLE, statusDetail = "", speaking = false) }
+            reloadFromMemory()
+        }
+    }
+
     fun respondConfirmation(allowed: Boolean) = c.confirmations.respond(allowed)
+
+    fun stopSpeaking() {
+        c.tts.stop()
+        _state.update { it.copy(speaking = false) }
+    }
 
     private suspend fun onEvent(e: OrchestratorEvent) {
         when (e) {
@@ -111,9 +141,16 @@ class ChatViewModel(private val c: AppContainer) : ViewModel() {
                 append(UiMessage(nextKey(), Role.ASSISTANT, e.text, e.engine, e.model, isError = !e.success && e.engine == null))
                 c.memory.add(Role.ASSISTANT, e.text, e.engine?.name)
                 val s = c.settings.current
-                if (s.ttsEnabled) c.tts.speak(e.text, s.speechLanguage)
+                if (s.ttsEnabled) {
+                    _state.update { it.copy(speaking = true) }
+                    c.tts.speak(e.text, s.speechLanguage) { _state.update { st -> st.copy(speaking = false) } }
+                }
             }
         }
+    }
+
+    private fun reloadFromMemory() {
+        _state.update { it.copy(messages = c.memory.messages.value.map(::fromStored)) }
     }
 
     private fun append(m: UiMessage) = _state.update { it.copy(messages = it.messages + m) }

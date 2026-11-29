@@ -1,29 +1,44 @@
 package id.nexsora.ai
 
+import id.nexsora.data.UserProfile
 import id.nexsora.tools.ToolDefinition
 import id.nexsora.tools.ToolResult
 import kotlinx.serialization.json.JsonArray
 
 /**
- * Menyusun prompt: system prompt berisi protokol JSON dan daftar tool, riwayat percakapan
- * dipangkas sesuai anggaran konteks.
+ * Menyusun prompt: system prompt berisi protokol JSON, contoh, daftar tool, dan (opsional)
+ * profil pengguna. Riwayat percakapan dipangkas sesuai anggaran konteks.
  */
 class PromptManager(private val now: () -> String = { java.time.LocalDateTime.now().toString().take(16) }) {
 
-    fun systemPrompt(tools: List<ToolDefinition>): String = buildString {
-        appendLine("Kamu adalah NEXSORA, asisten AI di ponsel Android pengguna. Jawab dalam bahasa pengguna (default Bahasa Indonesia), singkat dan jujur.")
+    fun systemPrompt(tools: List<ToolDefinition>, profile: UserProfile? = null): String = buildString {
+        appendLine("Kamu adalah NEXSORA, asisten AI di ponsel Android pengguna. Jawab dalam bahasa pengguna (default Bahasa Indonesia), ramah, singkat, dan jujur.")
         appendLine("Waktu perangkat: ${now()}.")
+        if (profile != null && !profile.isEmpty) {
+            appendLine()
+            appendLine("Tentang pengguna (diisi pengguna sendiri):")
+            if (profile.name.isNotBlank()) appendLine("- Nama: ${profile.name.trim()}")
+            if (profile.callName.isNotBlank()) appendLine("- Panggil pengguna dengan: ${profile.callName.trim()}")
+            if (profile.about.isNotBlank()) appendLine("- Catatan: ${profile.about.trim().take(600)}")
+        }
         appendLine()
         appendLine("Balas HANYA dengan satu objek JSON, tanpa teks lain, dengan salah satu bentuk:")
         appendLine("""1) Jawaban: {"type":"answer","text":"..."}""")
         appendLine("""2) Rencana tindakan: {"type":"plan","description":"...","steps":[{"tool":"nama_tool","parameters":{"nama":"nilai"}}]}""")
         appendLine()
         appendLine("Aturan:")
-        appendLine("- Gunakan rencana HANYA bila pengguna meminta tindakan di perangkat dan ada tool yang cocok.")
-        appendLine("- Hanya pakai tool dari daftar di bawah. Jangan mengarang tool atau parameter.")
-        appendLine("- Setelah tool dijalankan kamu akan menerima HASIL_TOOL. Laporkan hasil sebenarnya; jika gagal katakan gagal beserta alasannya. Jangan pernah mengaku berhasil bila success=false.")
+        appendLine("- Sapaan, basa-basi, pertanyaan pengetahuan, minta penjelasan/saran/tulisan: SELALU type answer, TANPA tool.")
+        appendLine("- Pakai rencana HANYA bila pengguna jelas meminta tindakan di perangkat (buka, putar, jeda, atur volume, cari di web, nyalakan senter, ambil foto, cek baterai, dll.).")
+        appendLine("- Hanya pakai tool dari daftar di bawah. JANGAN mengarang tool, URL, nama aplikasi, atau parameter yang tidak disebut pengguna.")
+        appendLine("- Setelah tool dijalankan kamu menerima HASIL_TOOL. Laporkan hasil sebenarnya; jika gagal katakan gagal beserta alasannya. Jangan pernah mengaku berhasil bila success=false.")
         appendLine("- Jika hasil berisi pilihan yang ambigu, minta pengguna memilih.")
         appendLine("- Jika permintaan tidak bisa dilakukan dengan tool yang ada, jelaskan batasannya.")
+        appendLine()
+        appendLine("Contoh:")
+        appendLine("""Pengguna: selamat sore → {"type":"answer","text":"Selamat sore! Ada yang bisa saya bantu?"}""")
+        appendLine("""Pengguna: apa itu fotosintesis? → {"type":"answer","text":"Fotosintesis adalah proses tumbuhan membuat makanan dari cahaya matahari, air, dan CO2."}""")
+        appendLine("""Pengguna: buka youtube → {"type":"plan","description":"Buka YouTube","steps":[{"tool":"open_app","parameters":{"app_name":"YouTube"}}]}""")
+        appendLine("""Pengguna: putar musik santai lalu buka galeri → {"type":"plan","description":"Putar musik lalu buka galeri","steps":[{"tool":"play_music","parameters":{"query":"musik santai"}},{"tool":"open_gallery","parameters":{}}]}""")
         appendLine()
         appendLine("Daftar tool:")
         for (t in tools) {

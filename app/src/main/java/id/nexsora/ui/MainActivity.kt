@@ -22,6 +22,7 @@ import id.nexsora.tools.android.MediaPickerHost
 import id.nexsora.tools.android.PickType
 import id.nexsora.ui.chat.ChatScreen
 import id.nexsora.ui.chat.ChatViewModel
+import id.nexsora.ui.chat.SessionsScreen
 import id.nexsora.ui.settings.SettingsScreen
 import id.nexsora.ui.theme.NexsoraTheme
 
@@ -53,7 +54,14 @@ class MainActivity : ComponentActivity(), MediaPickerHost {
                     val nav = rememberNavController()
                     val chatVm: ChatViewModel = viewModel(factory = viewModelFactory { initializer { ChatViewModel(container) } })
                     NavHost(nav, startDestination = "chat") {
-                        composable("chat") { ChatScreen(chatVm) { nav.navigate("settings") } }
+                        composable("chat") {
+                            ChatScreen(
+                                chatVm,
+                                onOpenSettings = { nav.navigate("settings") },
+                                onOpenSessions = { nav.navigate("sessions") },
+                            )
+                        }
+                        composable("sessions") { SessionsScreen(chatVm) { nav.popBackStack() } }
                         composable("settings") { SettingsScreen(container) { nav.popBackStack() } }
                     }
                 }

@@ -53,6 +53,13 @@ class SettingsRepository(context: Context) {
             memoryEnabled = prefs.getBoolean("memory_enabled", d.memoryEnabled),
             ttsEnabled = prefs.getBoolean("tts_enabled", d.ttsEnabled),
             speechLanguage = prefs.getString("speech_lang", null) ?: d.speechLanguage,
+            profile = UserProfile(
+                name = prefs.getString("profile_name", null) ?: d.profile.name,
+                callName = prefs.getString("profile_call", null) ?: d.profile.callName,
+                about = prefs.getString("profile_about", null) ?: d.profile.about,
+                shareWithOnline = prefs.getBoolean("profile_share_online", d.profile.shareWithOnline),
+            ),
+            avatarEnabled = prefs.getBoolean("avatar_enabled", d.avatarEnabled),
         )
     }
 
@@ -82,6 +89,11 @@ class SettingsRepository(context: Context) {
             .putBoolean("memory_enabled", s.memoryEnabled)
             .putBoolean("tts_enabled", s.ttsEnabled)
             .putString("speech_lang", s.speechLanguage)
+            .putString("profile_name", s.profile.name)
+            .putString("profile_call", s.profile.callName)
+            .putString("profile_about", s.profile.about)
+            .putBoolean("profile_share_online", s.profile.shareWithOnline)
+            .putBoolean("avatar_enabled", s.avatarEnabled)
             .apply()
     }
 

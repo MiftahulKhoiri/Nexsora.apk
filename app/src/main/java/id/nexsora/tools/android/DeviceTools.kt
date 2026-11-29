@@ -80,7 +80,9 @@ class OpenUrlTool(private val bridge: ActivityBridge) : Tool {
         name = "open_url",
         description = "Membuka alamat web di browser",
         category = ToolCategory.BROWSER,
-        parameters = listOf(ToolParameter("url", ParamType.STRING, "Alamat web, mis. https://example.com", required = true)),
+        parameters = listOf(
+            ToolParameter("url", ParamType.STRING, "Alamat web yang DISEBUT pengguna", required = true, grounded = true),
+        ),
     )
 
     override suspend fun execute(action: ToolAction): ToolResult {

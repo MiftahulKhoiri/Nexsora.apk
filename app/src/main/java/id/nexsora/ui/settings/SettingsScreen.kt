@@ -61,7 +61,7 @@ fun SettingsScreen(c: AppContainer, onBack: () -> Unit) {
     val s by c.settings.settings.collectAsStateWithLifecycle()
     val local by c.localModelManager.state.collectAsStateWithLifecycle()
     val toolLog by c.toolLog.entries.collectAsStateWithLifecycle()
-    val memory by c.memory.messages.collectAsStateWithLifecycle()
+    val sessions by c.memory.sessions.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val update = c.settings::update
 
@@ -82,6 +82,36 @@ fun SettingsScreen(c: AppContainer, onBack: () -> Unit) {
         ) {
             item {
                 Section("Pembaruan aplikasi") { UpdateSection() }
+            }
+
+            item {
+                Section("Profil pengguna") {
+                    Text(
+                        "Dipakai AI agar mengenal Anda. Disimpan hanya di perangkat ini.",
+                        fontSize = 12.sp, color = NxColors.TextDim,
+                    )
+                    TextSetting("Nama", s.profile.name) { v -> update { it.copy(profile = it.profile.copy(name = v)) } }
+                    TextSetting("Panggil saya (mis. Mas Khoiri)", s.profile.callName) { v ->
+                        update { it.copy(profile = it.profile.copy(callName = v)) }
+                    }
+                    OutlinedTextField(
+                        value = s.profile.about,
+                        onValueChange = { v -> update { it.copy(profile = it.profile.copy(about = v.take(600))) } },
+                        label = { Text("Tentang saya (pekerjaan, minat, gaya jawaban yang disukai)") },
+                        minLines = 3,
+                        maxLines = 6,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text("${s.profile.about.length}/600", fontSize = 11.sp, color = NxColors.TextDim)
+                    Toggle(
+                        "Bagikan profil ke AI online",
+                        "Bila mati, profil hanya dikirim ke AI lokal (llama.cpp) Anda sendiri.",
+                        s.profile.shareWithOnline,
+                    ) { v -> update { it.copy(profile = it.profile.copy(shareWithOnline = v)) } }
+                    Toggle("Avatar bergerak", "Tampilkan avatar NEXSORA beranimasi di layar chat", s.avatarEnabled) { v ->
+                        update { it.copy(avatarEnabled = v) }
+                    }
+                }
             }
 
             item {
@@ -232,8 +262,23 @@ fun SettingsScreen(c: AppContainer, onBack: () -> Unit) {
                     Toggle("Simpan riwayat percakapan", "Disimpan hanya di perangkat ini", s.memoryEnabled) { v ->
                         update { it.copy(memoryEnabled = v) }
                     }
-                    Text("${memory.size} pesan tersimpan.", fontSize = 13.sp)
-                    OutlinedButton(onClick = { scope.launch { c.memory.clear() } }) { Text("Hapus seluruh riwayat") }
+                    Text("${sessions.size} sesi, ${sessions.sumOf { it.messageCount }} pesan tersimpan.", fontSize = 13.sp)
+                    var confirmAll by remember { mutableStateOf(false) }
+                    OutlinedButton(enabled = sessions.isNotEmpty(), onClick = { confirmAll = true }) { Text("Hapus seluruh riwayat") }
+                    if (confirmAll) {
+                        androidx.compose.material3.AlertDialog(
+                            onDismissRequest = { confirmAll = false },
+                            title = { Text("Hapus seluruh riwayat?") },
+                            text = { Text("Semua sesi percakapan di perangkat ini akan dihapus permanen.") },
+                            confirmButton = {
+                                androidx.compose.material3.TextButton(onClick = {
+                                    confirmAll = false
+                                    scope.launch { c.memory.deleteAll() }
+                                }) { Text("Hapus") }
+                            },
+                            dismissButton = { androidx.compose.material3.TextButton(onClick = { confirmAll = false }) { Text("Batal") } },
+                        )
+                    }
                 }
             }
         }

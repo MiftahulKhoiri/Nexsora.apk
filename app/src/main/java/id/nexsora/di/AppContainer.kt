@@ -157,9 +157,14 @@ class AppContainer(context: Context) {
         runner = TaskRunner(toolExecutor, confirmations),
         toolDefinitions = { toolRegistry.definitions { it.name !in settings.current.disabledTools } },
         promptBudgetChars = { kind -> if (kind == EngineKind.LOCAL) localEngine.maxPromptChars() else 48_000 },
+        profile = { settings.current.profile },
     )
 
     // ---------- Memori & suara ----------
-    val memory = ConversationMemory(File(app.filesDir, "conversation.json"), { settings.current.memoryEnabled })
+    val memory = ConversationMemory(
+        dir = File(app.filesDir, "sessions"),
+        enabled = { settings.current.memoryEnabled },
+        legacyFile = File(app.filesDir, "conversation.json"),
+    )
     val tts = TextToSpeechEngine(app)
 }

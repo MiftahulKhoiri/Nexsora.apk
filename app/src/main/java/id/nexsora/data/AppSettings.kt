@@ -30,6 +30,19 @@ data class OnlineSettings(
     val timeoutSec: Int = 60,
 )
 
+/** Info profil yang diisi pengguna sendiri; disimpan hanya di perangkat. */
+data class UserProfile(
+    val name: String = "",
+    /** Cara AI memanggil pengguna, mis. "Mas Khoiri". */
+    val callName: String = "",
+    /** Catatan bebas: pekerjaan, minat, gaya jawaban yang disukai, dll. */
+    val about: String = "",
+    /** Sertakan profil juga saat memakai AI online (default: hanya AI lokal). */
+    val shareWithOnline: Boolean = false,
+) {
+    val isEmpty: Boolean get() = name.isBlank() && callName.isBlank() && about.isBlank()
+}
+
 data class AppSettings(
     val mode: AIMode = AIMode.LOCAL_FIRST,
     val manualEngine: EngineKind = EngineKind.LOCAL,
@@ -43,4 +56,7 @@ data class AppSettings(
     val memoryEnabled: Boolean = true,
     val ttsEnabled: Boolean = false,
     val speechLanguage: String = "id-ID",
+    val profile: UserProfile = UserProfile(),
+    /** Tampilkan avatar bergerak di layar chat. */
+    val avatarEnabled: Boolean = true,
 )

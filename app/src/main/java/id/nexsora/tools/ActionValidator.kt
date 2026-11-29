@@ -1,7 +1,12 @@
 package id.nexsora.tools
 
 sealed interface ValidationResult {
-    data class Valid(val action: ToolAction, val needsConfirmation: Boolean) : ValidationResult
+    data class Valid(
+        val action: ToolAction,
+        val needsConfirmation: Boolean,
+        /** Parameter yang nilainya wajib berasal dari ucapan pengguna (lihat ToolParameter.grounded). */
+        val groundedParams: Set<String> = emptySet(),
+    ) : ValidationResult
     data class Invalid(val reason: String) : ValidationResult
 }
 
@@ -58,6 +63,7 @@ class ActionValidator(
         return ValidationResult.Valid(
             ToolAction(def.name, cleaned),
             needsConfirmation = def.risk == ToolRiskLevel.HIGH,
+            groundedParams = def.parameters.filter { it.grounded }.map { it.name }.toSet(),
         )
     }
 }
