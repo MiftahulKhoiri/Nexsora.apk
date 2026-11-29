@@ -10,7 +10,9 @@ import androidx.annotation.RawRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
@@ -38,10 +40,16 @@ fun AvatarVideo(
     @RawRes rawRes: Int = R.raw.nexsora_avatar_loop,
     centerCrop: Boolean = false,
     onError: () -> Unit = {},
+    /** Dipanggil saat frame pertama benar-benar tampil (untuk crossfade tanpa kedipan hitam). */
+    onFirstFrame: () -> Unit = {},
 ) {
     val ctx = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val holder = remember(rawRes) { LoopVideoHolder(ctx.applicationContext, rawRes, centerCrop, onError) }
+    val currentOnError by rememberUpdatedState(onError)
+    val currentOnFirstFrame by rememberUpdatedState(onFirstFrame)
+    val holder = remember(rawRes) {
+        LoopVideoHolder(ctx.applicationContext, rawRes, centerCrop, { currentOnError() }, { currentOnFirstFrame() })
+    }
 
     LaunchedEffect(holder, speed) { holder.setSpeed(speed) }
 
@@ -72,6 +80,7 @@ private class LoopVideoHolder(
     @RawRes private val rawRes: Int,
     private val centerCrop: Boolean,
     private val onError: () -> Unit,
+    private val onFirstFrame: () -> Unit,
 ) : TextureView.SurfaceTextureListener {
     private var view: TextureView? = null
     private var player: MediaPlayer? = null
@@ -151,6 +160,10 @@ private class LoopVideoHolder(
                 videoH = it.videoHeight
                 applyTransform()
                 apply()
+            }
+            mp.setOnInfoListener { _, what, _ ->
+                if (what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) onFirstFrame()
+                false
             }
             mp.setOnErrorListener { _, what, extra ->
                 NxLog.w("LoopVideo", "MediaPlayer error what=$what extra=$extra")

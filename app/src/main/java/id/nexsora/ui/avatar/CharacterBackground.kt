@@ -19,23 +19,29 @@ import androidx.compose.ui.res.painterResource
 import id.nexsora.R
 
 /**
- * Latar layar penuh berisi karakter NEXSORA (video loop seluruh badan, atau gambar diam bila
- * video dimatikan/gagal), ditambah gradasi gelap agar bilah atas & area chat tetap terbaca.
+ * Latar layar penuh berisi karakter NEXSORA seluruh badan. Bila video aktif, karakter berganti
+ * POSE mengikuti status AI (diam, mendengar, berpikir, menjelaskan, berhasil) dengan crossfade;
+ * bila dimatikan/gagal, tampil gambar diam. Ditambah gradasi gelap agar UI tetap terbaca.
  *
  * @param immersive true = chat ringkas di bawah, sehingga bagian tengah dibiarkan lebih terang.
  */
 @Composable
-fun CharacterBackground(mood: AvatarMood, video: Boolean, immersive: Boolean, modifier: Modifier = Modifier) {
+fun CharacterBackground(
+    pose: CharacterPose,
+    video: Boolean,
+    immersive: Boolean,
+    modifier: Modifier = Modifier,
+) {
     var failed by remember { mutableStateOf(false) }
     val midDark by animateFloatAsState(if (immersive) 0.05f else 0.40f, tween(450), label = "midDark")
 
     Box(modifier.fillMaxSize()) {
         if (video && !failed) {
-            AvatarVideo(
-                speed = mood.videoSpeed(),
+            PoseVideoStack(
+                pose = pose,
+                // Pose sudah menunjukkan status; kecepatan normal agar gerakan tetap alami.
+                speed = 1f,
                 modifier = Modifier.fillMaxSize(),
-                rawRes = R.raw.nexsora_background_loop,
-                centerCrop = true,
                 onError = { failed = true },
             )
         } else {

@@ -105,6 +105,7 @@ import id.nexsora.task.TaskStatus
 import id.nexsora.data.ChatLayout
 import id.nexsora.ui.avatar.AnimatedAvatar
 import id.nexsora.ui.avatar.CharacterBackground
+import id.nexsora.ui.avatar.CharacterPose
 import id.nexsora.ui.avatar.AvatarMood
 import id.nexsora.ui.theme.NxColors
 import kotlinx.coroutines.launch
@@ -122,6 +123,7 @@ fun ChatScreen(vm: ChatViewModel, onOpenSettings: () -> Unit, onOpenSessions: ()
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var confirmDelete by remember { mutableStateOf(false) }
+    var micListening by remember { mutableStateOf(false) }
     val mood = when {
         state.speaking -> AvatarMood.SPEAKING
         state.busy && (state.status == AgentStatus.EXECUTING || state.status == AgentStatus.WAITING) -> AvatarMood.WORKING
@@ -132,6 +134,7 @@ fun ChatScreen(vm: ChatViewModel, onOpenSettings: () -> Unit, onOpenSessions: ()
     }
 
     val speech = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        micListening = false
         if (r.resultCode == Activity.RESULT_OK) {
             val heard = r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
             if (!heard.isNullOrBlank()) vm.send(heard)
@@ -145,7 +148,18 @@ fun ChatScreen(vm: ChatViewModel, onOpenSettings: () -> Unit, onOpenSessions: ()
     val bg = settings.chatBackground
     val immersive = bg && settings.chatLayout == ChatLayout.IMMERSIVE
     Box(Modifier.fillMaxSize()) {
-    if (bg) CharacterBackground(mood, settings.chatBackgroundVideo, immersive)
+    // Pose karakter mengikuti apa yang sedang terjadi.
+    val pose = when {
+        micListening -> CharacterPose.LISTENING
+        state.busy && (state.status == AgentStatus.THINKING || state.status == AgentStatus.PLANNING) -> CharacterPose.THINKING
+        state.busy -> CharacterPose.EXPLAINING // menjalankan tugas / menunggu konfirmasi
+        state.speaking -> CharacterPose.EXPLAINING
+        state.presentation == Presentation.SUCCESS -> CharacterPose.SUCCESS
+        state.presentation == Presentation.EXPLAINING -> CharacterPose.EXPLAINING
+        input.isNotBlank() -> CharacterPose.LISTENING // pengguna sedang mengetik pertanyaan
+        else -> CharacterPose.IDLE
+    }
+    if (bg) CharacterBackground(pose, settings.chatBackgroundVideo, immersive)
     Scaffold(
         containerColor = if (bg) Color.Transparent else MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbar) },
@@ -236,7 +250,11 @@ fun ChatScreen(vm: ChatViewModel, onOpenSettings: () -> Unit, onOpenSessions: ()
                                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE, settings.speechLanguage)
                                 .putExtra(RecognizerIntent.EXTRA_PROMPT, "Ucapkan perintah…")
-                            try { speech.launch(intent) } catch (e: ActivityNotFoundException) {
+                            try {
+                                micListening = true
+                                speech.launch(intent)
+                            } catch (e: ActivityNotFoundException) {
+                                micListening = false
                                 scope.launch { snackbar.showSnackbar("Pengenalan suara tidak tersedia di perangkat ini") }
                             }
                         },

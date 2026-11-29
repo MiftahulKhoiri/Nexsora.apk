@@ -38,7 +38,11 @@ data class ChatUiState(
     val busy: Boolean = false,
     /** True saat TTS sedang membacakan jawaban (dipakai animasi avatar). */
     val speaking: Boolean = false,
+    /** Fase tampilan karakter setelah jawaban: menjelaskan / merayakan keberhasilan tugas. */
+    val presentation: Presentation = Presentation.NONE,
 )
+
+enum class Presentation { NONE, EXPLAINING, SUCCESS }
 
 class ChatViewModel(private val c: AppContainer) : ViewModel() {
     private val _state = MutableStateFlow(ChatUiState())
@@ -50,6 +54,8 @@ class ChatViewModel(private val c: AppContainer) : ViewModel() {
     val currentSessionId: StateFlow<String> = c.memory.currentId
 
     private var job: Job? = null
+    private var presentationJob: Job? = null
+    private var hadTaskThisTurn = false
     private var counter = 0L
 
     init {
@@ -76,6 +82,9 @@ class ChatViewModel(private val c: AppContainer) : ViewModel() {
         if (text.isEmpty() || _state.value.busy) return
         job = viewModelScope.launch {
             val history = c.memory.recentContext()
+            presentationJob?.cancel()
+            hadTaskThisTurn = false
+            _state.update { it.copy(presentation = Presentation.NONE) }
             c.memory.add(Role.USER, text)
             append(UiMessage(nextKey(), Role.USER, text))
             _state.update { it.copy(busy = true, status = AgentStatus.THINKING, statusDetail = "") }
@@ -112,7 +121,10 @@ class ChatViewModel(private val c: AppContainer) : ViewModel() {
         c.tts.stop()
         viewModelScope.launch {
             action()
-            _state.update { it.copy(busy = false, status = AgentStatus.IDLE, statusDetail = "", speaking = false) }
+            presentationJob?.cancel()
+            _state.update {
+                it.copy(busy = false, status = AgentStatus.IDLE, statusDetail = "", speaking = false, presentation = Presentation.NONE)
+            }
             reloadFromMemory()
         }
     }
@@ -138,6 +150,7 @@ class ChatViewModel(private val c: AppContainer) : ViewModel() {
                 UiMessage(nextKey(), Role.ASSISTANT, "${e.from.label} tidak dipakai: ${e.reason}", engine = e.from, isNote = true)
             )
             is OrchestratorEvent.TaskUpdated -> _state.update { s ->
+                hadTaskThisTurn = true
                 val key = "task-" + e.task.id
                 val exists = s.messages.any { it.key == key }
                 val msg = UiMessage(key, Role.ASSISTANT, task = e.task)
@@ -146,12 +159,34 @@ class ChatViewModel(private val c: AppContainer) : ViewModel() {
             is OrchestratorEvent.Final -> {
                 append(UiMessage(nextKey(), Role.ASSISTANT, e.text, e.engine, e.model, isError = !e.success && e.engine == null))
                 c.memory.add(Role.ASSISTANT, e.text, e.engine?.name)
+                present(e.text, success = e.success, celebrate = e.success && hadTaskThisTurn)
                 val s = c.settings.current
                 if (s.ttsEnabled) {
                     _state.update { it.copy(speaking = true) }
                     c.tts.speak(e.text, s.speechLanguage) { _state.update { st -> st.copy(speaking = false) } }
                 }
             }
+        }
+    }
+
+    /**
+     * Karakter "menjelaskan" selama kira-kira waktu baca jawaban (2,5–12 detik), didahului pose
+     * "berhasil" bila tugas perangkat sukses. Jawaban gagal tidak dipresentasikan.
+     */
+    private fun present(text: String, success: Boolean, celebrate: Boolean) {
+        presentationJob?.cancel()
+        if (!success) {
+            _state.update { it.copy(presentation = Presentation.NONE) }
+            return
+        }
+        presentationJob = viewModelScope.launch {
+            if (celebrate) {
+                _state.update { it.copy(presentation = Presentation.SUCCESS) }
+                kotlinx.coroutines.delay(2_600)
+            }
+            _state.update { it.copy(presentation = Presentation.EXPLAINING) }
+            kotlinx.coroutines.delay((text.length * 55L).coerceIn(2_500L, 12_000L))
+            _state.update { it.copy(presentation = Presentation.NONE) }
         }
     }
 
