@@ -59,4 +59,6 @@ data class AppSettings(
     val profile: UserProfile = UserProfile(),
     /** Tampilkan avatar bergerak di layar chat. */
     val avatarEnabled: Boolean = true,
+    /** Avatar layar sambutan memakai video loop (karakter bergerak), bukan gambar diam. */
+    val avatarVideo: Boolean = true,
 )

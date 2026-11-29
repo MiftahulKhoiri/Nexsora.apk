@@ -252,7 +252,7 @@ fun ChatScreen(vm: ChatViewModel, onOpenSettings: () -> Unit, onOpenSessions: ()
         if (state.messages.isEmpty()) {
             EmptyState(
                 Modifier.padding(padding), local, vm.onlineReason(),
-                showAvatar = settings.avatarEnabled, mood = mood,
+                showAvatar = settings.avatarEnabled, mood = mood, video = settings.avatarVideo,
                 callName = settings.profile.callName.ifBlank { settings.profile.name },
             )
         } else {
@@ -473,6 +473,7 @@ private fun EmptyState(
     onlineReason: String?,
     showAvatar: Boolean,
     mood: AvatarMood,
+    video: Boolean,
     callName: String,
 ) {
     Column(
@@ -481,7 +482,7 @@ private fun EmptyState(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         if (showAvatar) {
-            AnimatedAvatar(mood, 200.dp, full = true)
+            AnimatedAvatar(mood, 220.dp, full = true, video = video)
             Spacer(Modifier.size(20.dp))
         }
         Text(

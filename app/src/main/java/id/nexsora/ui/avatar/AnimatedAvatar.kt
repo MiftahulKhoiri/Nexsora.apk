@@ -27,6 +27,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -57,23 +58,36 @@ private data class MoodStyle(
     val breathePeriodMs: Int,
     val breatheAmount: Float,
     val pulsePeriodMs: Int,
+    /** Kecepatan video avatar pada suasana ini. */
+    val videoSpeed: Float,
 )
 
 private fun styleOf(mood: AvatarMood) = when (mood) {
-    AvatarMood.IDLE -> MoodStyle(NxColors.Cyan, 7000, 3400, 0.025f, 3400)
-    AvatarMood.THINKING -> MoodStyle(NxColors.Violet, 1300, 1800, 0.02f, 900)
-    AvatarMood.WORKING -> MoodStyle(NxColors.Warning, 1600, 2000, 0.02f, 1100)
-    AvatarMood.SPEAKING -> MoodStyle(NxColors.Cyan, 2400, 260, 0.03f, 260)
-    AvatarMood.SUCCESS -> MoodStyle(NxColors.Success, 4000, 3000, 0.025f, 1600)
-    AvatarMood.ERROR -> MoodStyle(NxColors.Error, 4000, 3000, 0.02f, 1600)
+    AvatarMood.IDLE -> MoodStyle(NxColors.Cyan, 7000, 3400, 0.025f, 3400, 1.0f)
+    AvatarMood.THINKING -> MoodStyle(NxColors.Violet, 1300, 1800, 0.02f, 900, 1.35f)
+    AvatarMood.WORKING -> MoodStyle(NxColors.Warning, 1600, 2000, 0.02f, 1100, 1.25f)
+    AvatarMood.SPEAKING -> MoodStyle(NxColors.Cyan, 2400, 260, 0.03f, 260, 1.1f)
+    AvatarMood.SUCCESS -> MoodStyle(NxColors.Success, 4000, 3000, 0.025f, 1600, 1.0f)
+    AvatarMood.ERROR -> MoodStyle(NxColors.Error, 4000, 3000, 0.02f, 1600, 0.9f)
 }
+
+/** Nilai animasi (dibaca saat menggambar, bukan saat komposisi, agar ringan). */
+private class AvatarAnim(
+    val breathe: State<Float>,
+    val float: State<Float>,
+    val ringAngle: State<Float>,
+    val pulse: State<Float>,
+    val sheen: State<Float>,
+)
 
 /**
  * Avatar NEXSORA yang "hidup": bernapas, melayang, cincin cahaya yang berputar & berdenyut
  * sesuai status AI, kilau hologram, dan efek paralaks 3D mengikuti kemiringan HP
- * (akselerometer, tanpa izin). Ini animasi 2.5D dari satu gambar, bukan model Live2D ber-rig.
+ * (akselerometer, tanpa izin).
  *
- * @param full true = gambar utuh (kartu bersudut), false = potret wajah dalam lingkaran.
+ * @param full true = avatar utuh (kartu bersudut), false = potret wajah dalam lingkaran.
+ * @param video true (hanya bila [full]) = karakter bergerak dari video loop; jatuh ke gambar
+ *   diam bila video gagal diputar.
  */
 @Composable
 fun AnimatedAvatar(
@@ -82,6 +96,7 @@ fun AnimatedAvatar(
     modifier: Modifier = Modifier,
     full: Boolean = false,
     tilt: Boolean = true,
+    video: Boolean = false,
 ) {
     val style = styleOf(mood)
     val ringColor by animateColorAsState(style.ring, tween(600), label = "ringColor")
@@ -89,85 +104,99 @@ fun AnimatedAvatar(
     val tiltX by animateFloatAsState(tiltState.value.x, tween(120), label = "tiltX")
     val tiltY by animateFloatAsState(tiltState.value.y, tween(120), label = "tiltY")
     val density = LocalDensity.current
+    var videoFailed by remember { mutableStateOf(false) }
+    val useVideo = full && video && !videoFailed
 
-    // Transisi dibuat ulang per suasana agar kecepatan animasi ikut berubah.
-    key(mood) {
+    // Hanya NILAI animasi yang dibuat ulang per suasana (agar kecepatannya berubah);
+    // konten (termasuk pemutar video) tetap, sehingga video tidak mulai ulang.
+    val anim = key(mood) {
         val t = rememberInfiniteTransition(label = "avatar")
-        val breathe by t.animateFloat(
-            1f, 1f + style.breatheAmount,
-            infiniteRepeatable(tween(style.breathePeriodMs, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "breathe",
+        // Video sudah bergerak sendiri: efek bernapas dibuat sangat halus.
+        val breatheAmount = if (useVideo) 0.006f else style.breatheAmount
+        AvatarAnim(
+            breathe = t.animateFloat(
+                1f, 1f + breatheAmount,
+                infiniteRepeatable(tween(style.breathePeriodMs, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "breathe",
+            ),
+            float = t.animateFloat(
+                -1f, 1f, infiniteRepeatable(tween(4200, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "float",
+            ),
+            ringAngle = t.animateFloat(
+                0f, 360f, infiniteRepeatable(tween(style.ringPeriodMs, easing = LinearEasing)), label = "ring",
+            ),
+            pulse = t.animateFloat(
+                0.35f, 1f, infiniteRepeatable(tween(style.pulsePeriodMs, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "pulse",
+            ),
+            sheen = t.animateFloat(
+                -1f, 2f, infiniteRepeatable(tween(5200, easing = LinearEasing)), label = "sheen",
+            ),
         )
-        val float by t.animateFloat(
-            -1f, 1f, infiniteRepeatable(tween(4200, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "float",
-        )
-        val ringAngle by t.animateFloat(
-            0f, 360f, infiniteRepeatable(tween(style.ringPeriodMs, easing = LinearEasing)), label = "ring",
-        )
-        val pulse by t.animateFloat(
-            0.35f, 1f, infiniteRepeatable(tween(style.pulsePeriodMs, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "pulse",
-        )
-        val sheen by t.animateFloat(
-            -1f, 2f, infiniteRepeatable(tween(5200, easing = LinearEasing)), label = "sheen",
-        )
+    }
 
-        val shapeCorner = if (full) size * 0.18f else size / 2
-        val shape = if (full) RoundedCornerShape(shapeCorner) else CircleShape
-        val ringWidth = if (full) 3.dp else 2.dp
+    val shapeCorner = if (full) size * 0.18f else size / 2
+    val shape = if (full) RoundedCornerShape(shapeCorner) else CircleShape
+    val ringWidth = if (full) 3.dp else 2.dp
 
-        Box(
-            modifier
-                .size(size)
-                .graphicsLayer {
-                    scaleX = breathe
-                    scaleY = breathe
-                    translationY = float * with(density) { (if (full) 6.dp else 1.5.dp).toPx() }
-                    rotationY = tiltX * (if (full) 12f else 8f)
-                    rotationX = -tiltY * (if (full) 10f else 6f)
-                    cameraDistance = 14f * density.density
-                }
-                .drawBehind {
-                    // Cahaya lembut di belakang + cincin gradien yang berputar.
-                    val glowR = this.size.minDimension * 0.62f
-                    drawCircle(
-                        Brush.radialGradient(listOf(ringColor.copy(alpha = 0.35f * pulse), Color.Transparent), center, glowR),
-                        radius = glowR,
+    Box(
+        modifier
+            .size(size)
+            .graphicsLayer {
+                val b = anim.breathe.value
+                scaleX = b
+                scaleY = b
+                translationY = anim.float.value * with(density) { (if (full) 6.dp else 1.5.dp).toPx() }
+                rotationY = tiltX * (if (full) 12f else 8f)
+                rotationX = -tiltY * (if (full) 10f else 6f)
+                cameraDistance = 14f * density.density
+            }
+            .drawBehind {
+                // Cahaya lembut di belakang + cincin gradien yang berputar.
+                val pulse = anim.pulse.value
+                val glowR = this.size.minDimension * 0.62f
+                drawCircle(
+                    Brush.radialGradient(listOf(ringColor.copy(alpha = 0.35f * pulse), Color.Transparent), center, glowR),
+                    radius = glowR,
+                )
+                val strokePx = ringWidth.toPx()
+                rotate(anim.ringAngle.value) {
+                    val brush = Brush.sweepGradient(
+                        listOf(Color.Transparent, ringColor.copy(alpha = 0.3f + 0.7f * pulse), NxColors.Violet, Color.Transparent),
+                        center,
                     )
-                    val strokePx = ringWidth.toPx()
-                    rotate(ringAngle) {
-                        val brush = Brush.sweepGradient(
-                            listOf(Color.Transparent, ringColor.copy(alpha = 0.3f + 0.7f * pulse), NxColors.Violet, Color.Transparent),
-                            center,
-                        )
-                        if (full) {
-                            val r = shapeCorner.toPx()
-                            drawRoundRect(brush, cornerRadius = CornerRadius(r, r), style = Stroke(strokePx))
-                        } else {
-                            drawCircle(brush, radius = this.size.minDimension / 2 - strokePx / 2, style = Stroke(strokePx))
-                        }
+                    if (full) {
+                        val r = shapeCorner.toPx()
+                        drawRoundRect(brush, cornerRadius = CornerRadius(r, r), style = Stroke(strokePx))
+                    } else {
+                        drawCircle(brush, radius = this.size.minDimension / 2 - strokePx / 2, style = Stroke(strokePx))
                     }
-                },
-            contentAlignment = Alignment.Center,
-        ) {
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        val contentModifier = Modifier
+            .fillMaxSize()
+            .padding(ringWidth + 1.dp)
+            .clip(shape)
+            .drawWithContent {
+                drawContent()
+                // Kilau hologram yang menyapu diagonal.
+                val w = this.size.width
+                val x = anim.sheen.value * w
+                drawRect(
+                    Brush.linearGradient(
+                        listOf(Color.Transparent, Color.White.copy(alpha = if (full) 0.10f else 0.07f), Color.Transparent),
+                        start = Offset(x - w * 0.3f, 0f), end = Offset(x + w * 0.3f, this.size.height),
+                    )
+                )
+            }
+        if (useVideo) {
+            AvatarVideo(speed = style.videoSpeed, modifier = contentModifier, onError = { videoFailed = true })
+        } else {
             Image(
                 painter = painterResource(if (full) R.drawable.nexsora_avatar else R.drawable.nexsora_avatar_face),
                 contentDescription = "Avatar NEXSORA",
                 contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(ringWidth + 1.dp)
-                    .clip(shape)
-                    .drawWithContent {
-                        drawContent()
-                        // Kilau hologram yang menyapu diagonal.
-                        val w = this.size.width
-                        val x = sheen * w
-                        drawRect(
-                            Brush.linearGradient(
-                                listOf(Color.Transparent, Color.White.copy(alpha = if (full) 0.10f else 0.07f), Color.Transparent),
-                                start = Offset(x - w * 0.3f, 0f), end = Offset(x + w * 0.3f, this.size.height),
-                            )
-                        )
-                    },
+                modifier = contentModifier,
             )
         }
     }

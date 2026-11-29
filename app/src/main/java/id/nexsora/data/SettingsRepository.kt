@@ -60,6 +60,7 @@ class SettingsRepository(context: Context) {
                 shareWithOnline = prefs.getBoolean("profile_share_online", d.profile.shareWithOnline),
             ),
             avatarEnabled = prefs.getBoolean("avatar_enabled", d.avatarEnabled),
+            avatarVideo = prefs.getBoolean("avatar_video", d.avatarVideo),
         )
     }
 
@@ -94,6 +95,7 @@ class SettingsRepository(context: Context) {
             .putString("profile_about", s.profile.about)
             .putBoolean("profile_share_online", s.profile.shareWithOnline)
             .putBoolean("avatar_enabled", s.avatarEnabled)
+            .putBoolean("avatar_video", s.avatarVideo)
             .apply()
     }
 

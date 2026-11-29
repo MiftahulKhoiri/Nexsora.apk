@@ -111,6 +111,13 @@ fun SettingsScreen(c: AppContainer, onBack: () -> Unit) {
                     Toggle("Avatar bergerak", "Tampilkan avatar NEXSORA beranimasi di layar chat", s.avatarEnabled) { v ->
                         update { it.copy(avatarEnabled = v) }
                     }
+                    if (s.avatarEnabled) {
+                        Toggle(
+                            "Avatar video",
+                            "Karakter bergerak penuh (berkedip, tangan & rambut). Matikan untuk hemat baterai.",
+                            s.avatarVideo,
+                        ) { v -> update { it.copy(avatarVideo = v) } }
+                    }
                 }
             }
 
