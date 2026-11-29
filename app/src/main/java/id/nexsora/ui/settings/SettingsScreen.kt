@@ -132,9 +132,17 @@ fun SettingsScreen(c: AppContainer, onBack: () -> Unit) {
                         Button(onClick = { scope.launch { c.localModelManager.load() } }) { Text("Hubungkan / Muat") }
                         OutlinedButton(onClick = { scope.launch { c.localModelManager.unload() } }) { Text("Lepas") }
                     }
-                    TextSetting("Endpoint server", s.local.endpoint) { v -> update { it.copy(local = it.local.copy(endpoint = v)) } }
+                    TextSetting("Endpoint server", s.local.endpoint) { v ->
+                        update { it.copy(local = it.local.copy(endpoint = v.trim())) }
+                        c.localModelManager.invalidate()
+                    }
                     TextSetting("Nama model (kosong = model yang dimuat server)", s.local.modelName) { v ->
-                        update { it.copy(local = it.local.copy(modelName = v)) }
+                        update { it.copy(local = it.local.copy(modelName = v.trim())) }
+                        c.localModelManager.invalidate()
+                    }
+                    ModelPicker(c, s.local.modelName) { picked ->
+                        update { it.copy(local = it.local.copy(modelName = picked)) }
+                        c.localModelManager.invalidate()
                     }
                     IntSetting("Panjang konteks (token)", s.local.contextTokens, 512, 131072) { v -> update { it.copy(local = it.local.copy(contextTokens = v)) } }
                     IntSetting("Maks token jawaban", s.local.maxTokens, 32, 8192) { v -> update { it.copy(local = it.local.copy(maxTokens = v)) } }
@@ -225,6 +233,43 @@ fun SettingsScreen(c: AppContainer, onBack: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+/** Ambil daftar model dari server lalu pilih dengan sekali ketuk (tidak perlu mengetik nama). */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun ModelPicker(c: AppContainer, selected: String, onPick: (String) -> Unit) {
+    val scope = rememberCoroutineScope()
+    var models by remember { mutableStateOf<List<id.nexsora.ai.http.ServerModel>?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var loading by remember { mutableStateOf(false) }
+    OutlinedButton(enabled = !loading, onClick = {
+        loading = true; error = null
+        scope.launch {
+            c.localModelManager.availableModels()
+                .onSuccess { models = it; if (it.isEmpty()) error = "Server tidak melaporkan model" }
+                .onFailure { error = id.nexsora.ai.local.explainConnectionError(it.message) }
+            loading = false
+        }
+    }) { Text(if (loading) "Mengambil daftar…" else "Pilih model dari server") }
+    error?.let { Text(it, color = NxColors.Error, fontSize = 12.sp) }
+    models?.takeIf { it.isNotEmpty() }?.let { list ->
+        androidx.compose.foundation.layout.FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            for (m in list) {
+                val tag = when (m.status) { "loaded" -> " ●"; "loading" -> " …"; else -> "" }
+                FilterChip(
+                    selected = m.id == selected,
+                    onClick = { onPick(m.id) },
+                    label = { Text(m.id + tag, fontSize = 12.sp) },
+                )
+            }
+        }
+        Text("● = sedang dimuat di RAM server. Untuk perintah aplikasi, model Instruct ≥3B (mis. Qwen) bekerja paling baik.",
+            fontSize = 11.sp, color = NxColors.TextDim)
     }
 }
 

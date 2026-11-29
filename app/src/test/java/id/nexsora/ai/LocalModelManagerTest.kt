@@ -78,6 +78,19 @@ class LocalModelManagerTest {
         assertTrue(server.takeRequest().body.readUtf8().contains("\"model\":\"qwen\""))
     }
 
+    @Test fun connectionErrorsAreExplained() {
+        val dns = id.nexsora.ai.local.explainConnectionError("Unable to resolve host \"raspberrypi.tail3e263f.ts.net\": No address associated with hostname")
+        assertTrue(dns.contains("Tailscale"))
+        assertTrue(id.nexsora.ai.local.explainConnectionError("Failed to connect to /100.73.67.114:8080").contains("tidak terjangkau"))
+        assertTrue(id.nexsora.ai.local.explainConnectionError("failed to connect: ECONNREFUSED (Connection refused)").contains("ditolak"))
+    }
+
+    @Test fun availableModelsListsServerModels() = runBlocking {
+        server.enqueue(models("loaded"))
+        val list = LlamaServerModelManager(client, { cfg() }).availableModels().getOrThrow()
+        assertEquals(listOf("qwen", "gemma"), list.map { it.id })
+    }
+
     @Test fun serverDownGivesHonestFailure() = runBlocking {
         server.shutdown()
         val m = LlamaServerModelManager(client, { cfg() })

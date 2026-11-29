@@ -95,6 +95,12 @@ class LlamaServerModelManager(
         _state.value = ModelState.Released
     }
 
+    /** Daftar model yang dilaporkan server (untuk dipilih di Pengaturan). */
+    suspend fun availableModels(): Result<List<ServerModel>> = client.listServerModels(config().endpoint, apiKey = null)
+
+    /** Lupakan status lama (mis. setelah endpoint/model diganti) agar pemeriksaan berikutnya mengecek ulang. */
+    fun invalidate() { _state.value = ModelState.Unknown }
+
     /** Tandai gagal setelah inference error agar pemeriksaan berikutnya mengecek ulang. */
     fun markFailed(reason: String) { _state.value = ModelState.Unreachable(reason) }
 
@@ -116,7 +122,7 @@ class LlamaServerModelManager(
         if (_state.value !is ModelState.Loading) _state.value = ModelState.Checking
         val next = client.listServerModels(cfg.endpoint, apiKey = null).fold(
             onSuccess = { models -> resolve(cfg, models) },
-            onFailure = { ModelState.Unreachable(it.message ?: "Server lokal tidak merespons") },
+            onFailure = { ModelState.Unreachable(explainConnectionError(it.message)) },
         )
         _state.value = next
         return next
@@ -137,6 +143,25 @@ class LlamaServerModelManager(
             "loading" -> ModelState.Loading(target)
             else -> ModelState.NotLoaded(target)
         }
+    }
+}
+
+/** Terjemahkan error jaringan mentah menjadi penyebab + langkah perbaikan yang bisa dipahami pengguna. */
+internal fun explainConnectionError(raw: String?): String {
+    val m = raw.orEmpty()
+    val low = m.lowercase()
+    return when {
+        "resolve host" in low || "no address associated" in low || "unknownhost" in low ->
+            "Nama host tidak dikenali di HP ini ($m). Jika memakai alamat *.ts.net: pastikan aplikasi Tailscale aktif " +
+                "& MagicDNS menyala, dan Private DNS Android tidak di mode 'nama host penyedia'. Atau pakai IP Tailscale (100.x.x.x)."
+        "cleartext" in low -> "HTTP tanpa enkripsi diblokir sistem ($m)."
+        "refused" in low || "econnrefused" in low ->
+            "Koneksi ditolak ($m). Pastikan llama-server berjalan dengan --host 0.0.0.0 dan port-nya benar."
+        "timeout" in low || "timed out" in low || "failed to connect" in low || "unreachable" in low ->
+            "Server tidak terjangkau dari HP ini ($m). Cek Wi-Fi/Tailscale di HP dan pastikan server menyala."
+        "http 404" in low -> "Endpoint bukan server OpenAI-compatible (HTTP 404). Isi alamat dasar, mis. http://host:8080"
+        m.isBlank() -> "Server lokal tidak merespons"
+        else -> m
     }
 }
 
@@ -183,8 +208,11 @@ class LocalAIEngine(
         return when (val r = client.chat(cfg.endpoint, null, model, req, cfg.timeoutSec * 1000L, extra)) {
             is ChatResult.Ok -> AIResponse.Success(r.text, kind, r.model)
             is ChatResult.Err -> {
-                if (r.error is AIError.Network) manager.markFailed(r.error.message)
-                AIResponse.Failure(r.error, kind)
+                if (r.error is AIError.Network) {
+                    val explained = explainConnectionError(r.error.message)
+                    manager.markFailed(explained)
+                    AIResponse.Failure(AIError.Network(explained), kind)
+                } else AIResponse.Failure(r.error, kind)
             }
         }
     }
