@@ -64,13 +64,14 @@ jobs:
           if-no-files-found: ignore
 
       - name: Terbitkan ke GitHub Release (android-latest)
-        if: success() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        # Hanya APK berkunci RILIS yang boleh menimpa Release; APK berkunci debug tidak bisa
+        # dipasang menimpa aplikasi berkunci rilis di HP pengguna.
+        if: success() && env.SIGNING == 'release' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete android-latest --yes --cleanup-tag || true
           NOTE="APK otomatis dari commit ${{ github.sha }}. Instal di HP Android 8.0 ke atas."
-          if [ "$SIGNING" = "debug" ]; then NOTE="$NOTE PERINGATAN: ditandatangani kunci debug karena secret ANDROID_KEYSTORE_PASSWORD belum diisi."; fi
           gh release create android-latest "$RUNNER_TEMP/Nexsora.apk" \
             --title "NEXSORA Android (build #${{ github.run_number }})" \
             --notes "$NOTE" \
@@ -87,3 +88,7 @@ jobs:
             | sort -r | tail -n +4 | cut -f2 | while read -r id; do
               echo "hapus artifact $id"; gh api -X DELETE "repos/${{ github.repository }}/actions/artifacts/$id" || true
             done
+
+      - name: Peringatan kunci rilis
+        if: success() && env.SIGNING != 'release' && github.ref == 'refs/heads/main'
+        run: echo "::warning::Release android-latest TIDAK diperbarui karena secret ANDROID_KEYSTORE_PASSWORD belum diisi (APK berkunci debug hanya ada di artifact)."
