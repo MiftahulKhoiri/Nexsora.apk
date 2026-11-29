@@ -11,6 +11,11 @@ val isArm64Host = System.getProperty("os.arch") in setOf("aarch64", "arm64")
 
 val ciBuildNumber = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
 
+// Kunci rilis WAJIB dari environment (secret CI / mesin lokal). Kunci debug ada di repo publik,
+// jadi APK rilis hanya boleh memakainya bila diizinkan eksplisit: -Pnexsora.allowDebugSigning
+val allowDebugSigning = providers.gradleProperty("nexsora.allowDebugSigning").isPresent
+val releaseKeystore: String? = System.getenv("ANDROID_KEYSTORE_PATH")?.takeIf { file(it).exists() }
+
 android {
     namespace = "id.nexsora"
     compileSdk = if (isArm64Host) 34 else 35
@@ -32,6 +37,14 @@ android {
             keyAlias = "androiddebugkey"
             keyPassword = "android"
         }
+        if (releaseKeystore != null) {
+            create("release") {
+                storeFile = file(releaseKeystore)
+                storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("ANDROID_KEY_ALIAS") ?: "nexsora"
+                keyPassword = System.getenv("ANDROID_KEY_PASSWORD") ?: System.getenv("ANDROID_KEYSTORE_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
@@ -43,6 +56,11 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = when {
+                releaseKeystore != null -> signingConfigs.getByName("release")
+                allowDebugSigning -> signingConfigs.getByName("debug")
+                else -> null
+            }
         }
     }
 
@@ -96,4 +114,15 @@ dependencies {
 if (isArm64Host) {
     // Library androidx terbaru meminta compileSdk 35; di host ARM64 (API 34) cek ini dilewati.
     tasks.matching { it.name.startsWith("check") && it.name.endsWith("AarMetadata") }.configureEach { enabled = false }
+}
+
+// Gagal di awal (sebelum kompilasi) bila APK rilis diminta tanpa kunci rilis.
+gradle.taskGraph.whenReady {
+    val wantsRelease = allTasks.any { it.project == project && it.name.matches(Regex("(assemble|bundle|package)Release")) }
+    if (wantsRelease && releaseKeystore == null && !allowDebugSigning) {
+        throw GradleException(
+            "Kunci rilis tidak ditemukan. Set ANDROID_KEYSTORE_PATH/ANDROID_KEYSTORE_PASSWORD (lihat README), " +
+                "atau untuk uji lokal tambahkan -Pnexsora.allowDebugSigning."
+        )
+    }
 }

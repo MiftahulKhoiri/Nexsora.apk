@@ -7,7 +7,8 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
+  actions: write   # untuk menghapus artifact build lama
 
 concurrency:
   group: android-${{ github.ref }}
@@ -30,18 +31,59 @@ jobs:
       - name: Unit test
         run: ./gradlew testDebugUnitTest --console=plain
 
-      - name: Build APK debug
-        run: ./gradlew assembleDebug --console=plain
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Nexsora-debug-${{ github.run_number }}
-          path: app/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
+      - name: Build APK release
+        env:
+          # Kunci rilis tersimpan terenkripsi di signing/release.jks.enc; secret ini membukanya.
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_PASSWORD" ]; then
+            openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -in signing/release.jks.enc \
+              -out "$RUNNER_TEMP/release.jks" -pass env:ANDROID_KEYSTORE_PASSWORD \
+              || { echo "::error::Gagal membuka kunci rilis: secret ANDROID_KEYSTORE_PASSWORD salah?"; exit 1; }
+            export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/release.jks" ANDROID_KEY_ALIAS=nexsora
+            export ANDROID_KEY_PASSWORD="$ANDROID_KEYSTORE_PASSWORD"
+            ./gradlew assembleRelease --console=plain
+            rm -f "$RUNNER_TEMP/release.jks"
+            echo "SIGNING=release" >> "$GITHUB_ENV"
+          else
+            echo "::warning::Secret ANDROID_KEYSTORE_PASSWORD belum diisi. APK ditandatangani kunci DEBUG (lihat README)."
+            ./gradlew assembleRelease -Pnexsora.allowDebugSigning --console=plain
+            echo "SIGNING=debug" >> "$GITHUB_ENV"
+          fi
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/Nexsora.apk"
 
       - uses: actions/upload-artifact@v4
         if: always()
+        continue-on-error: true
         with:
-          name: test-reports
-          path: app/build/reports/tests/
+          name: android-build
+          retention-days: 14
+          path: |
+            ${{ runner.temp }}/Nexsora.apk
+            app/build/reports/tests/
           if-no-files-found: ignore
+
+      - name: Terbitkan ke GitHub Release (android-latest)
+        if: success() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete android-latest --yes --cleanup-tag || true
+          NOTE="APK otomatis dari commit ${{ github.sha }}. Instal di HP Android 8.0 ke atas."
+          if [ "$SIGNING" = "debug" ]; then NOTE="$NOTE PERINGATAN: ditandatangani kunci debug karena secret ANDROID_KEYSTORE_PASSWORD belum diisi."; fi
+          gh release create android-latest "$RUNNER_TEMP/Nexsora.apk" \
+            --title "NEXSORA Android (build #${{ github.run_number }})" \
+            --notes "$NOTE" \
+            --target "${{ github.sha }}" --latest=false
+
+      - name: Bersihkan artifact build lama (sisakan 3 terbaru)
+        if: always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --paginate "repos/${{ github.repository }}/actions/artifacts?per_page=100" \
+            --jq '.artifacts[] | select(.expired == false) | [.created_at, .id] | @tsv' \
+            | sort -r | tail -n +4 | cut -f2 | while read -r id; do
+              echo "hapus artifact $id"; gh api -X DELETE "repos/${{ github.repository }}/actions/artifacts/$id" || true
+            done

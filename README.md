@@ -80,11 +80,23 @@ Untuk model penalaran (Qwen3/Qwen3.5, dll.) opsi *Matikan mode berpikir* (defaul
 Embedding llama.cpp langsung ke APK (JNI/NDK) direncanakan di fase berikutnya; antarmuka
 `LocalModelManager`/`AIEngine` sudah dipisah agar runtime bisa diganti tanpa mengubah aplikasi.
 
+## Unduh APK
+
+APK terbaru selalu ada di **[Releases → android-latest](https://github.com/MiftahulKhoiri/Nexsora.apk/releases/tag/android-latest)**
+(`Nexsora.apk`), dibuat otomatis oleh GitHub Actions setiap push ke `main`. Instal di Android 8.0 ke atas.
+
+**Tanda tangan rilis**: isi secret repo `ANDROID_KEYSTORE_PASSWORD` (Settings → Secrets and variables → Actions)
+dengan isi file `~/.nexsora_signing/ANDROID_KEYSTORE_PASSWORD` di Raspberry Pi. Sampai secret diisi, CI memakai
+kunci debug (APK tetap jalan; saat beralih ke kunci rilis, hapus aplikasi sekali lalu pasang ulang).
+Kunci asli: `~/.nexsora_signing/release.jks`, yang di repo hanya `signing/release.jks.enc` (terenkripsi AES-256).
+Simpan cadangan kunci & password di tempat aman lain, karena tanpa itu update APK tidak bisa dipasang menimpa.
+
 ## Build
 
 ```bash
 ./gradlew testDebugUnitTest      # unit test
 ./gradlew assembleDebug          # APK: app/build/outputs/apk/debug/app-debug.apk
+./gradlew assembleRelease -Pnexsora.allowDebugSigning   # APK release uji lokal (kunci debug)
 ```
 - Di host ARM64 (Raspberry Pi) `compileSdk` otomatis 34 karena aapt2 arm64; CI (x86_64) memakai 35.
 - Integration test dengan model lokal sungguhan:
