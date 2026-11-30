@@ -182,7 +182,7 @@ class ChatViewModel(private val c: AppContainer) : ViewModel() {
         presentationJob = viewModelScope.launch {
             if (celebrate) {
                 _state.update { it.copy(presentation = Presentation.SUCCESS) }
-                kotlinx.coroutines.delay(2_600)
+                kotlinx.coroutines.delay(3_000) // sepanjang gestur di klip pose_success
             }
             _state.update { it.copy(presentation = Presentation.EXPLAINING) }
             kotlinx.coroutines.delay((text.length * 55L).coerceIn(2_500L, 12_000L))
